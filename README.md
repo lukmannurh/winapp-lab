@@ -28,11 +28,11 @@ already has.
 
 | Factor | Windows App Lab | Plain Wine | Real Windows 11 |
 | --- | --- | --- | --- |
-| Minimum RAM | 1 GB target. CLI peak about 39 MB, display and audio about 78 MB, measured | Same Wine, but display, audio, and graphics setup is manual | 4 GB minimum, Microsoft specification |
-| Disk | About 1.2 GB installed: Wine 817 MB, prefix 334 MB, measured. Repository 297 KB | Wine and prefix only, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
-| CPU and GPU | Runs on a shared 1.5 CPU quota with no GPU. Software Vulkan and llvmpipe on CPU, one thread by default | Same CPU rendering, configured by hand | Compatible 64-bit CPU, TPM 2.0, Secure Boot, DirectX 12 graphics |
+| Minimum RAM | 1 GB target. Measured 1 Jan 2027: app peak RSS 48 MB, virtual display and audio services 96 MB RSS total | Same Wine peak 43 MB cold, but display, audio, and graphics setup is manual | 4 GB minimum, [Microsoft specification](https://www.microsoft.com/windows/windows-11-specifications) |
+| Disk | About 1.2 GB installed, measured: Wine 817 MB, prefix 334 MB. Keep 1.5 GB free | Wine and prefix only, about 1.2 GB, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
+| CPU and GPU | One shared CPU core is enough, no GPU. Measured CPU time 0.6 to 0.7 s per app start. Software Vulkan and llvmpipe on CPU, one thread by default | Same CPU rendering, configured by hand | 1 GHz or faster, 2 or more cores, TPM 2.0, Secure Boot, DirectX 12 graphics, Microsoft specification |
 | Setup | One command, `./setup.sh`, pinned Wine, SHA-256 check, rerun safe | Install Wine, prefix, display, audio, and patches by hand | Install Windows, drivers, updates, and a licence on a second machine or partition |
-| App start, measured here | Luke Capture `--version` median 7.6 s through `winrun`, services checked first | Same app median 6.7 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
+| App start, measured here | Luke Capture `--version`: cold 3.3 s, warm median 1.2 s through `winrun`, services checked first | Same app: cold 3.6 s, warm median 0.6 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
 | Display, speaker, microphone | Virtual display, second monitor, PipeWire speaker and microphone with measured loopback | None until you build them | Real display, speaker, and microphone |
 | Screen capture | `./winrun capture` records the virtual display. `./winrun vcapture` gives frames, present times, and dirty rectangles, the test data Desktop Duplication and Graphics Capture give on Windows | GDI `BitBlt` inside the app only. GPU content can be black | DXGI Desktop Duplication and Windows Graphics Capture on the GPU |
 | Repeatable evidence | `doctor`, `probe`, counted pass, fail, and untestable scenarios, isolated prefix, reset by deleting the prefix | No checks, setup drifts between runs | Manual testing, or a separate automation stack |
