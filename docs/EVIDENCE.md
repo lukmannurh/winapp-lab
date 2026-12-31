@@ -17,6 +17,7 @@ This project has only been tried in Muse on one Linux machine. It has not been p
 | Service and capture alternatives | 16 | 9 | 4 | 3 |
 | Capture and audio follow-up | 5 | 5 | 0 | 0 |
 | Low-resource profile | 6 | 5 | 1 | 0 |
+| Alternatives follow-up | 8 | 6 | 2 | 0 |
 
 ## Passing evidence
 
@@ -29,6 +30,10 @@ This project has only been tried in Muse on one Linux machine. It has not been p
 - FFmpeg `x11grab` recorded the virtual display.
 - `winrun capture` recorded 20 frames at 1024x600.
 - An out-of-range capture duration was rejected.
+- `winrun probe` printed a 13-row capability matrix and started no service.
+- GDI `BitBlt` succeeded at 1024x600 under Wine. The centre pixel was black on the empty virtual desktop.
+- Virtual audio became the default sink and source. A 440 Hz loopback tone recorded at -18.1 dB maximum volume.
+- `winrun capture` recorded 10 frames at 1024x600 in one second.
 
 ## Failing evidence
 

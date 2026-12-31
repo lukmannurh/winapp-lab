@@ -60,6 +60,21 @@ int main(void){
         }
     }
 
+
+    /* GDI fallback capture of the desktop */
+    {
+        HDC screen=GetDC(NULL);
+        int w=GetSystemMetrics(SM_CXSCREEN), h=GetSystemMetrics(SM_CYSCREEN);
+        HDC mem=CreateCompatibleDC(screen);
+        HBITMAP bmp=CreateCompatibleBitmap(screen,w,h);
+        SelectObject(mem,bmp);
+        BOOL ok=BitBlt(mem,0,0,w,h,screen,0,0,SRCCOPY);
+        /* sample centre pixel */
+        COLORREF px=GetPixel(mem,w/2,h/2);
+        printf("GDI BitBlt ok=%d size=%dx%d centre=0x%06lx\n",ok,w,h,(unsigned long)px);
+        DeleteObject(bmp); DeleteDC(mem); ReleaseDC(NULL,screen);
+    }
+
     /* Media Foundation MPEG4 sink creation */
     hr=MFStartup(MF_VERSION,0);
     printf("MFStartup hr=0x%08lx\n",(unsigned long)hr);

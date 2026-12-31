@@ -103,6 +103,7 @@ Start services only when a test needs them:
 Record the virtual display:
 
 ```bash
+./winrun probe
 ./winrun capture out.mp4 3
 ```
 

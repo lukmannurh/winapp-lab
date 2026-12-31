@@ -28,7 +28,9 @@ Record the virtual display from the Linux side:
 
 The command uses FFmpeg `x11grab`, 10 frames per second, and one encoder thread. It proves what the app drew on the virtual display. It does not prove DXGI or Windows Graphics Capture behaviour inside the app.
 
-GDI `BitBlt` and `PrintWindow` are in-app fallbacks under Wine. GPU-composited content can return black through those paths.
+GDI `BitBlt` and `PrintWindow` are in-app fallbacks under Wine. GPU-composited content can return black through those paths. The probe in `harness/probe_capture.c` proved `BitBlt` succeeds at 1024x600 under Wine on 31 December 2026. The centre pixel was black because the virtual desktop was empty.
+
+Run `./winrun probe` for a light capability matrix. It starts no display, audio, or Wine process.
 
 ## GPU alternatives
 
@@ -38,6 +40,9 @@ GDI `BitBlt` and `PrintWindow` are in-app fallbacks under Wine. GPU-composited c
 - **gfxstream, Venus, and virtio-gpu 3D:** these need a host GPU and a device this machine does not have.
 - **GitHub Actions Windows:** standard runners are real Windows without a GPU. The hosted Windows GPU runner is a paid larger runner for Team or Enterprise organisations.
 - **Linux GPU services:** Linux compute cannot prove a Windows desktop capture API.
+- **SwiftShader:** a software Vulkan and OpenGL ES rasterizer. Published server benchmarks put it behind llvmpipe on Linux, so lavapipe and llvmpipe stay the defaults here.
+- **QEMU with virtio-gpu, Venus, or vgpu3d:** these forward guest graphics to a host GPU and need KVM. This machine has neither `/dev/kvm` nor a GPU. QEMU TCG emulation with a legal Windows evaluation image is possible in theory, but it is very slow and far above a 1 GB RAM budget.
+- **Looking Glass, Sunshine, and OBS capture hooks:** these capture a real Windows desktop or a real GPU framebuffer. They do not create one on a GPU-less Linux machine.
 
 No free, safe, automatable Windows GPU service was found for this lab.
 
@@ -51,4 +56,4 @@ Start the audio service:
 
 PipeWire, WirePlumber under a D-Bus session, and pipewire-pulse create a null sink named `war_speaker` and a virtual source named `war_mic`. The microphone is fed from the speaker monitor.
 
-A 440 Hz tone played to the virtual speaker was recorded from the virtual microphone at -18.1 dB maximum volume. These are virtual devices. They prove app audio paths, not a real microphone or speaker.
+A 440 Hz tone played to the virtual speaker was recorded from the virtual microphone at -18.1 dB maximum volume. The service also sets `war_speaker` and `war_mic` as the default sink and source so Wine apps pick them up. These are virtual devices. They prove app audio paths, not a real microphone or speaker.
