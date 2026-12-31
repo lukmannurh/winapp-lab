@@ -194,6 +194,12 @@ def safe_members(tf, dest):
         target = os.path.realpath(os.path.join(dest, m.name))
         if target != dest_real and not target.startswith(dest_real + os.sep):
             raise SystemExit(f"unsafe path in archive: {m.name}")
+        # Runtime only: C headers and man pages are about 70 MB of the
+        # archive and no test app needs them.
+        parts = m.name.split('/')
+        if len(parts) > 1 and (parts[1] == 'include' or
+                               parts[1:3] == ['share', 'man']):
+            continue
         if m.issym() or m.islnk():
             link = os.path.realpath(os.path.join(dest, os.path.dirname(m.name),
                                                  m.linkname))
