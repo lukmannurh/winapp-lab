@@ -9,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
 
 static Display *dpy;
 static Window root, tray, bubble;
@@ -39,28 +41,33 @@ static void draw_bubble(void) {
 }
 
 static void show_message(void) {
+    if (msggot < 0) msggot = 0;
+    if (msggot > (int)sizeof(msgbuf) - 1) msggot = sizeof(msgbuf) - 1;
     msgbuf[msggot] = 0;
     fprintf(logf, "BALLOON id=%d len=%d text=%s\n", msgid, msggot, msgbuf);
     fflush(logf);
     strncpy(bubble_text, msgbuf, sizeof(bubble_text) - 1);
+    bubble_text[sizeof(bubble_text) - 1] = 0;
     XMapRaised(dpy, bubble);
     draw_bubble();
-    /* teruskan ke daemon notifikasi freedesktop */
-    char cmd[8192];
-    char esc[4096];
-    int j = 0;
-    for (int i = 0; msgbuf[i] && j < 4000; i++) {
-        if (msgbuf[i] == '\'') { memcpy(esc + j, "'\\''", 4); j += 4; }
-        else if (msgbuf[i] == '\n') esc[j++] = ' ';
-        else esc[j++] = msgbuf[i];
+    /* Teruskan ke daemon notifikasi tanpa shell: teks balloon dari
+       aplikasi tidak pernah menjadi perintah shell. */
+    char text[4096];
+    strncpy(text, msgbuf, sizeof(text) - 1);
+    text[sizeof(text) - 1] = 0;
+    for (char *c = text; *c; c++) if (*c == '\n') *c = ' ';
+    pid_t pid = fork();
+    if (pid == 0) {
+        execlp("notify-send", "notify-send", "Luke Capture", text,
+               (char *)NULL);
+        _exit(127);
     }
-    esc[j] = 0;
-    snprintf(cmd, sizeof(cmd), "notify-send 'Luke Capture' '%s' &", esc);
-    (void)system(cmd);
 }
 
 int main(int argc, char **argv) {
+    signal(SIGCHLD, SIG_IGN); /* reap notify-send children */
     logf = fopen(argc > 1 ? argv[1] : "/tmp/tray_host.log", "a");
+    if (!logf) logf = stderr;
     dpy = XOpenDisplay(NULL);
     if (!dpy) return 1;
     int screen = DefaultScreen(dpy);
@@ -106,13 +113,16 @@ int main(int argc, char **argv) {
             if (opcode == 0) { /* dock */
                 Window icon = ev.xclient.data.l[2];
                 fprintf(logf, "DOCK icon=%lu\n", icon); fflush(logf);
-                XReparentWindow(dpy, icon, tray, 4 + icons * 28, 2);
+                XReparentWindow(dpy, icon, tray, 4 + (icons % 7) * 28, 2);
                 XResizeWindow(dpy, icon, 24, 24);
                 XMapWindow(dpy, icon);
                 icons++;
                 XFlush(dpy);
             } else if (opcode == 1) { /* begin message */
                 msglen = ev.xclient.data.l[3];
+                if (msglen < 0) msglen = 0;
+                if (msglen > (int)sizeof(msgbuf) - 1)
+                    msglen = sizeof(msgbuf) - 1;
                 msgid = ev.xclient.data.l[4];
                 msggot = 0;
                 fprintf(logf, "BEGIN id=%d len=%d\n", msgid, msglen); fflush(logf);
@@ -125,6 +135,8 @@ int main(int argc, char **argv) {
                    ev.xclient.message_type == a_tray_msg) {
             int n = msglen - msggot;
             if (n > 20) n = 20;
+            if (msggot + n > (int)sizeof(msgbuf) - 1)
+                n = (int)sizeof(msgbuf) - 1 - msggot;
             if (n > 0) {
                 memcpy(msgbuf + msggot, ev.xclient.data.b, n);
                 msggot += n;

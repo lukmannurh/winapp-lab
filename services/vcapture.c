@@ -9,6 +9,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include <signal.h>
+#include <errno.h>
 
 static long long now_ms(void){
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts);
@@ -47,20 +49,26 @@ int main(int argc,char**argv){
     for(int i=1;i<argc;i++){
         if(!strcmp(argv[i],"--display")&&i+1<argc) display=argv[++i];
         else if(!strcmp(argv[i],"--size")&&i+1<argc) size=argv[++i];
-        else if(!strcmp(argv[i],"--frames")&&i+1<argc) frames=atoi(argv[++i]);
-        else if(!strcmp(argv[i],"--fps")&&i+1<argc) fps=atoi(argv[++i]);
+        else if(!strcmp(argv[i],"--frames")&&i+1<argc){char*e;long v=strtol(argv[++i],&e,10);if(*e||v<1||v>600){fprintf(stderr,"bad frames\n");return 2;}frames=(int)v;}
+        else if(!strcmp(argv[i],"--fps")&&i+1<argc){char*e;long v=strtol(argv[++i],&e,10);if(*e||v<1||v>30){fprintf(stderr,"bad fps\n");return 2;}fps=(int)v;}
         else if(!strcmp(argv[i],"--out")&&i+1<argc) outpath=argv[++i];
         else {fprintf(stderr,"unknown arg: %s\n",argv[i]);return 2;}
     }
-    int w=0,h=0;
-    if(sscanf(size,"%dx%d",&w,&h)!=2||w<1||h<1){fprintf(stderr,"bad size\n");return 2;}
-    if(frames<1||frames>600||fps<1||fps>30){fprintf(stderr,"frames 1..600, fps 1..30\n");return 2;}
+    int w=0,h=0; char tail=0;
+    /* Cap frame memory: two BGRA frames at 3840x2160 are about 66 MB. */
+    if(sscanf(size,"%dx%d%c",&w,&h,&tail)!=2||w<1||h<1||w>3840||h>2160){
+        fprintf(stderr,"bad size, maximum 3840x2160\n");return 2;}
+    if(display[0]!=':'){fprintf(stderr,"bad display\n");return 2;}
     char fpsbuf[16]; snprintf(fpsbuf,sizeof fpsbuf,"%d",fps);
     char framesbuf[16]; snprintf(framesbuf,sizeof framesbuf,"%d",frames);
-    int pipefd[2]; if(pipe(pipefd)) return 1;
+    FILE *out=!strcmp(outpath,"-")?stdout:fopen(outpath,"w");
+    if(!out) return 1;
+    int pipefd[2]; if(pipe(pipefd)){if(out!=stdout)fclose(out);return 1;}
     pid_t pid=fork();
+    if(pid<0){close(pipefd[0]);close(pipefd[1]);if(out!=stdout)fclose(out);return 1;}
     if(pid==0){
-        dup2(pipefd[1],1); close(pipefd[0]); close(pipefd[1]);
+        if(dup2(pipefd[1],1)<0) _exit(127);
+        close(pipefd[0]); close(pipefd[1]);
         execlp("nice","nice","-n","19","ffmpeg","-hide_banner","-loglevel","error",
                "-f","x11grab","-framerate",fpsbuf,"-video_size",size,"-i",display,
                "-frames:v",framesbuf,"-pix_fmt","bgra","-f","rawvideo","-",(char*)0);
@@ -68,15 +76,24 @@ int main(int argc,char**argv){
     }
     close(pipefd[1]);
     FILE *in=fdopen(pipefd[0],"rb");
-    FILE *out=!strcmp(outpath,"-")?stdout:fopen(outpath,"w");
-    if(!out) return 1;
+    if(!in){close(pipefd[0]);kill(pid,SIGTERM);waitpid(pid,NULL,0);
+             if(out!=stdout)fclose(out);return 1;}
     size_t frame_bytes=(size_t)w*h*4;
-    unsigned char *prev=NULL,*cur=malloc(frame_bytes);
-    if(!cur) return 1;
+    /* Two buffers reused for every frame. No malloc in the loop. */
+    unsigned char *buf[2]={malloc(frame_bytes),malloc(frame_bytes)};
+    if(!buf[0]||!buf[1]){free(buf[0]);free(buf[1]);fclose(in);
+        kill(pid,SIGTERM);waitpid(pid,NULL,0);
+        if(out!=stdout)fclose(out);return 1;}
+    unsigned char *prev=NULL;
     int changed=0; long long start=now_ms();
     for(int i=0;i<frames;i++){
+        unsigned char *cur=buf[i&1];
         if(fread(cur,1,frame_bytes,in)<frame_bytes){
-            fprintf(stderr,"vcapture: short frame %d\n",i); return 1;
+            fprintf(stderr,"vcapture: short frame %d\n",i);
+            fclose(in); kill(pid,SIGTERM); waitpid(pid,NULL,0);
+            free(buf[0]); free(buf[1]);
+            if(out!=stdout) fclose(out);
+            return 1;
         }
         int r[4]; int has=dirty_rect(prev,cur,w,h,r);
         if(has) changed++;
@@ -85,11 +102,16 @@ int main(int argc,char**argv){
         if(has) fprintf(out,"[[%d, %d, %d, %d]]",r[0],r[1],r[2],r[3]);
         else fprintf(out,"[]");
         fprintf(out,", \"accumulated_frames\": %d, \"source\": \"virtual-xvfb\"}\n",has?1:0);
-        fflush(out);
-        free(prev); prev=cur; cur=malloc(frame_bytes);
-        if(!cur) return 1;
+        if(fflush(out)!=0){
+            fclose(in); kill(pid,SIGTERM); waitpid(pid,NULL,0);
+            free(buf[0]); free(buf[1]);
+            if(out!=stdout) fclose(out);
+            return 1;
+        }
+        prev=cur;
     }
     fclose(in); int st; waitpid(pid,&st,0);
+    free(buf[0]); free(buf[1]);
     if(out!=stdout) fclose(out);
     fprintf(stderr,"vcapture %d frames, %d changed, %dx%d virtual, not DXGI or WGC\n",frames,changed,w,h);
     return 0;

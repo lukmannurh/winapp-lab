@@ -116,7 +116,7 @@ def ensure_audio():
 
 def ensure_proxy():
     env = dict(os.environ)
-    r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18081'], capture_output=True)
+    r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080'], capture_output=True)
     if r.returncode == 0:
         return None
     bridge = os.path.join(ROOT, CFG['proxy_bridge'])
@@ -125,7 +125,7 @@ def ensure_proxy():
     p = subprocess.Popen([sys.executable, bridge], env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(lambda: subprocess.run(
-        ['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18081'],
+        ['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080'],
         capture_output=True).returncode == 0)
     return p
 

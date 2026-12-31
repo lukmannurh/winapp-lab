@@ -5,7 +5,7 @@ One isolated prefix per app, Xvfb at a fixed resolution, screenshots,
 counted PASS / FAIL / UNTESTABLE scenarios, and a report that separates
 proven in Wine, substitute backend, dugaan, and needs real Windows.
 """
-import hashlib, json, os, shutil, subprocess, time
+import hashlib, json, os, re, shutil, subprocess, tempfile, time
 
 
 def sha256(path):
@@ -24,8 +24,15 @@ class WineAppTest:
         self.wine_dir = os.path.expanduser(wine_dir)
         self.wine = os.path.join(self.wine_dir, 'bin', 'wine')
         self.wineserver = os.path.join(self.wine_dir, 'bin', 'wineserver')
+        if winver not in ('win10', 'win11'):
+            raise ValueError('winver harus win10 atau win11')
+        w, h = resolution
+        if not (320 <= int(w) <= 7680 and 200 <= int(h) <= 4320):
+            raise ValueError('resolusi di luar batas 320x200..7680x4320')
+        if not re.fullmatch(r':\d+(\.\d+)?', str(display)):
+            raise ValueError('display harus bentuk :99')
         self.winver = winver
-        self.resolution = resolution
+        self.resolution = (int(w), int(h))
         self.display = display
         self.prefix = os.path.join(self.root, 'prefix')
         self.shots = os.path.join(self.root, 'shots')
@@ -40,49 +47,70 @@ class WineAppTest:
 
     # -- environment -----------------------------------------------------
     def ensure_xvfb(self):
-        r = subprocess.run(['pgrep', '-f', f'Xvfb {self.display}'],
-                           capture_output=True)
-        if r.returncode == 0:
+        num = self.display[1:].split('.')[0]
+        sock = f'/tmp/.X11-unix/X{num}'
+        if os.path.exists(sock):
             return True
         w, h = self.resolution
         self._xvfb = subprocess.Popen(
-            ['Xvfb', self.display, '-screen', '0', f'{w}x{h}x24'],
+            ['Xvfb', self.display, '-screen', '0', f'{w}x{h}x24',
+             '-nolisten', 'tcp'],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(2)
-        return self._xvfb.poll() is None
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            if os.path.exists(sock):
+                return True
+            if self._xvfb.poll() is not None:
+                return False
+            time.sleep(0.02)
+        return os.path.exists(sock)
 
     def init_prefix(self):
         """First boot, set Windows mode, drop the z: filesystem mapping."""
         self.ensure_xvfb()
         if not os.path.exists(os.path.join(self.prefix, 'system.reg')):
-            subprocess.run([self.wine, 'wineboot', '--init'], env=self.env,
-                           capture_output=True, timeout=180)
+            r = subprocess.run([self.wine, 'wineboot', '--init'], env=self.env,
+                               capture_output=True, timeout=180)
             self.kill_server()
+            if r.returncode != 0:
+                return False
         # Windows version: win10 or win11
-        subprocess.run([self.wine, 'reg', 'add',
+        r = subprocess.run([self.wine, 'reg', 'add',
                         r'HKCU\Software\Wine', '/v', 'Version',
                         '/d', self.winver, '/f'],
                        env=self.env, capture_output=True, timeout=60)
         self.kill_server()
+        if r.returncode != 0:
+            return False
         # Security: remove z: -> / so the app cannot walk the whole disk.
         zlink = os.path.join(self.prefix, 'dosdevices', 'z:')
-        if os.path.islink(zlink):
+        if os.path.islink(zlink) or os.path.isfile(zlink):
             os.unlink(zlink)
         return os.path.exists(os.path.join(self.prefix, 'system.reg'))
 
     def kill_server(self):
-        subprocess.run([self.wineserver, '-k'], env=self.env,
-                       capture_output=True, timeout=30)
+        try:
+            subprocess.run([self.wineserver, '-k'], env=self.env,
+                           capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
     # -- scenarios -------------------------------------------------------
     def record(self, group, name, status, detail='', evidence='wine'):
-        assert status in ('PASS', 'FAIL', 'UNTESTABLE')
+        if status not in ('PASS', 'FAIL', 'UNTESTABLE'):
+            raise ValueError(f'status tidak dikenal: {status}')
+        detail = str(detail)
         self.results.append(dict(group=group, name=name, status=status,
                                  detail=detail[:300], evidence=evidence))
         print(f'[{status}] {group} :: {name} :: {detail[:160]}', flush=True)
 
     def shot(self, name):
-        p = os.path.join(self.shots, name + '.png')
+        # Basename only: a scenario name must not write outside shots/.
+        safe = re.sub(r'[^A-Za-z0-9._-]+', '_',
+                      os.path.basename(str(name))).strip('._') or 'shot'
+        p = os.path.join(self.shots, safe + '.png')
+        if os.path.lexists(p):
+            os.unlink(p)  # stale shot must not pass as new evidence
         w, h = self.resolution
         subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'x11grab',
                         '-video_size', f'{w}x{h}', '-i', self.display,
@@ -93,9 +121,16 @@ class WineAppTest:
     def run_cli(self, group, name, args, timeout=60, expect_exit=0):
         self.ensure_xvfb()
         try:
-            r = subprocess.run([self.wine, self.exe] + args, env=self.env,
-                               capture_output=True, text=True, timeout=timeout)
-            out = (r.stdout + r.stderr).strip().replace('\n', ' | ')
+            # Output to a temp file, read only the tail: an app that
+            # prints without limit must not fill RAM on a 1 GB machine.
+            with tempfile.TemporaryFile() as sink:
+                r = subprocess.run([self.wine, self.exe] + list(args),
+                                   env=self.env, stdout=sink,
+                                   stderr=subprocess.STDOUT, timeout=timeout)
+                sink.seek(0, os.SEEK_END)
+                sink.seek(max(0, sink.tell() - 65536))
+                out = sink.read().decode('utf-8', 'replace')
+            out = out.strip().replace('\n', ' | ')
             self.record(group, name,
                         'PASS' if r.returncode == expect_exit else 'FAIL',
                         f'exit={r.returncode} {out}')
@@ -114,10 +149,12 @@ class WineAppTest:
         An error dialog means FAIL for that feature.
         """
         self.ensure_xvfb()
-        p = subprocess.Popen([self.wine, self.exe] + args, env=self.env,
-                             stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True)
-        time.sleep(wait)
+        # DEVNULL, not PIPE: nobody drains a pipe here, and a chatty
+        # GUI app would block on a full pipe buffer.
+        p = subprocess.Popen([self.wine, self.exe] + list(args), env=self.env,
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        time.sleep(max(0, min(float(wait), 120)))
         alive = p.poll() is None
         sp = self.shot(shotname or name.replace(' ', '_')) if alive else None
         self.kill_server()
@@ -125,6 +162,7 @@ class WineAppTest:
             p.wait(timeout=15)
         except subprocess.TimeoutExpired:
             p.kill()
+            p.wait(timeout=15)
         self.record(group, name, 'PASS' if (alive or p.returncode == 0)
                     else 'FAIL',
                     f'alive={alive} exit={p.returncode} shot={bool(sp)}')
@@ -136,8 +174,12 @@ class WineAppTest:
             self.record(group, name, 'UNTESTABLE',
                         'xdotool tidak terpasang di mesin ini')
             return False
+        w, h = self.resolution
+        if not (0 <= int(x) < w and 0 <= int(y) < h):
+            self.record(group, name, 'FAIL', f'klik di luar layar {x},{y}')
+            return False
         env = dict(os.environ, DISPLAY=self.display)
-        r = subprocess.run(['xdotool', 'mousemove', str(x), str(y),
+        r = subprocess.run(['xdotool', 'mousemove', str(int(x)), str(int(y)),
                             'click', '1'], env=env, capture_output=True,
                            timeout=15)
         self.record(group, name, 'PASS' if r.returncode == 0 else 'FAIL',

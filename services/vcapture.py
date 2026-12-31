@@ -12,11 +12,13 @@ Usage: vcapture.py [--display :99] [--size 1024x600] [--frames 30]
                    [--fps 10] [--out frames.jsonl]
 Stdlib only. One ffmpeg process, one thread, frames held one at a time.
 """
-import argparse, json, subprocess, sys, time
+import argparse, json, re, subprocess, sys, time
 
 
 def dirty_rect(prev, cur, w, h):
     """Bounding box of changed pixels between two BGRA frames, or None."""
+    if len(cur) != w * h * 4 or (prev is not None and len(prev) != len(cur)):
+        raise ValueError('ukuran frame tidak cocok')
     if prev is None:
         return [0, 0, w, h]
     if prev == cur:
@@ -51,7 +53,15 @@ def main():
     ap.add_argument('--fps', type=int, default=10)
     ap.add_argument('--out', default='-')
     a = ap.parse_args()
-    w, h = (int(v) for v in a.size.split('x'))
+    m = re.fullmatch(r'(\d+)x(\d+)', a.size)
+    if not m or not re.fullmatch(r':\d+(\.\d+)?', a.display):
+        print('size harus WxH, display harus :99', file=sys.stderr)
+        return 2
+    w, h = int(m.group(1)), int(m.group(2))
+    # Cap frame memory: two BGRA frames at 3840x2160 are about 66 MB.
+    if not (1 <= w <= 3840 and 1 <= h <= 2160):
+        print('size maksimum 3840x2160', file=sys.stderr)
+        return 2
     if not 1 <= a.frames <= 600 or not 1 <= a.fps <= 30:
         print('frames 1..600, fps 1..30', file=sys.stderr)
         return 2
@@ -59,8 +69,8 @@ def main():
            '-f', 'x11grab', '-framerate', str(a.fps), '-video_size', a.size,
            '-i', a.display, '-frames:v', str(a.frames),
            '-pix_fmt', 'bgra', '-f', 'rawvideo', '-']
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     out = sys.stdout if a.out == '-' else open(a.out, 'w')
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
     frame_bytes = w * h * 4
     prev = None
     changed = 0
@@ -87,7 +97,11 @@ def main():
             prev = cur
     finally:
         proc.stdout.close()
-        proc.wait(timeout=10)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
         if out is not sys.stdout:
             out.close()
     print(f'vcapture {a.frames} frames, {changed} changed, '
