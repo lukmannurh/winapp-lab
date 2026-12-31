@@ -65,7 +65,7 @@ Run `./winrun probe` for a light capability matrix. It starts no display, audio,
 - **GitHub Actions Windows:** standard runners are real Windows without a GPU. The hosted Windows GPU runner is a paid larger runner for Team or Enterprise organisations.
 - **Linux GPU services:** Linux compute cannot prove a Windows desktop capture API.
 - **SwiftShader:** a software Vulkan and OpenGL ES rasterizer. Published server benchmarks put it behind llvmpipe on Linux, so lavapipe and llvmpipe stay the defaults here.
-- **QEMU with virtio-gpu, Venus, or vgpu3d:** these forward guest graphics to a host GPU and need KVM. This machine has neither `/dev/kvm` nor a GPU. QEMU TCG emulation with a legal Windows evaluation image is possible in theory, but it is very slow and far above a 1 GB RAM budget.
+- **QEMU with virtio-gpu, Venus, or vgpu3d:** these forward guest graphics to a host GPU and need KVM. This machine has neither `/dev/kvm` nor a GPU. QEMU TCG emulation with a legal Windows evaluation image is possible in theory, but it is very slow and far above this lab's 512 MB RAM target.
 - **Looking Glass, Sunshine, and OBS capture hooks:** these capture a real Windows desktop or a real GPU framebuffer. They do not create one on a GPU-less Linux machine.
 
 No free, safe, automatable Windows GPU service was found for this lab.

@@ -8,7 +8,7 @@
 
 This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
-The target is a Linux machine without a GPU, with about 1 GB RAM, limited CPU, and limited disk. That target has not been proven on a real 1 GB machine.
+The target is a Linux machine without a GPU, with about 512 MB RAM for light apps, limited CPU, and limited disk. That target has not been proven on a real 512 MB machine. Large apps need their own RAM on top: Blender peaked at about 0.7 GB RSS for a background render here.
 
 ## Defaults
 
@@ -19,10 +19,14 @@ The target is a Linux machine without a GPU, with about 1 GB RAM, limited CPU, a
 - Xvfb does not listen on TCP.
 - Wine debug output stays off.
 - Apps run with `nice -n 19`.
+- Setup skips Wine C headers, man pages, and static `.a` libraries, about 172 MB no test app loads.
+- Setup hardlinks the prefix DLL copies to the identical runtime files. Measured 1 Jan 2027: 754 files, 305 MB saved, hash-identical before linking.
+- `./setup.sh --slim` also drops the 32-bit DLL set (about 294 MB) for 64-bit apps only.
+- `winemenubuilder.exe` is disabled; no menu-builder process runs for a test prefix.
 
 ## Measured results
 
-Measured 31 December 2026.
+Measured 31 December 2026 to 1 January 2027.
 
 | Item | Result |
 | --- | --- |
@@ -31,10 +35,13 @@ Measured 31 December 2026.
 | Fail | 1 |
 | Doctor | 12 of 12 |
 | Version child peak RSS | 39.1 MB |
+| Wine process tree, GUI app | About 25 MB PSS |
+| Xvfb at 1024x600 | 35 to 51 MB PSS |
 | Display and audio services | About 78 MB PSS at 1024x600 |
-| Local runtime disk | 817 MB |
-| Local prefix disk | 334 MB |
-| Local apps disk | 217 MB |
+| Wine disk, trimmed | About 645 MB (817 MB before trim) |
+| Prefix disk after dedupe | About 29 MB extra (334 MB before, 305 MB hardlinked) |
+| Installed total, default | About 674 MB, against about 1.15 GB plain Wine measured |
+| Installed total, `--slim` | About 380 MB, 64-bit apps only |
 | Public repository | About 1.1 MB |
 
 The public repository stays small because Wine, the prefix, and test apps are not committed.

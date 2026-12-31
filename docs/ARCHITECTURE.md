@@ -42,7 +42,7 @@ See [patches/README.md](../patches/README.md).
 
 ## Test isolation
 
-Use one prefix for the lab. Do not map personal folders into the prefix. Copy test files in explicitly. Stop the Wine server after a test batch.
+Use one prefix for the lab. Do not map personal folders into the prefix. Copy test files in explicitly. Stop the Wine server after a test batch. Prefix DLLs are hardlinked to the identical runtime files by setup, so the prefix adds about 29 MB of its own disk instead of a second 334 MB copy.
 
 ## Evidence scope
 

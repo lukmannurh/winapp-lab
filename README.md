@@ -28,8 +28,8 @@ already has.
 
 | Factor | Windows App Lab | Plain Wine | Real Windows 11 |
 | --- | --- | --- | --- |
-| Minimum RAM | 1 GB target. Measured 1 Jan 2027: app peak RSS 48 MB, virtual display and audio services 96 MB RSS total | Same Wine peak 43 MB cold, but display, audio, and graphics setup is manual | 4 GB minimum, [Microsoft specification](https://www.microsoft.com/windows/windows-11-specifications) |
-| Disk | About 1.1 GB installed. Setup skips Wine C headers and man pages, about 70 MB no test app needs. Measured parts: Wine 817 MB before trim, prefix 334 MB. Keep 1.5 GB free | Wine and prefix only, about 1.2 GB untrimmed, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
+| Minimum RAM | 512 MB target for light apps, not yet proven on a real 512 MB machine. Measured 1 Jan 2027: light app peak RSS 48 MB, Wine process tree about 25 MB PSS, Xvfb 35 to 51 MB PSS, audio only when requested, CLI and `--no-display` runs start no display at all | Same Wine tree, but display, audio, and graphics setup is manual and services stay running once started | 4 GB minimum, [Microsoft specification](https://www.microsoft.com/windows/windows-11-specifications) |
+| Disk | About 674 MB installed. Setup skips Wine C headers, man pages, and static libraries (about 172 MB), then hardlinks the 754 prefix DLL copies to the identical runtime files, saving another 305 MB. `--slim` (64-bit apps only) drops the 32-bit DLL set for about 380 MB total. Keep 768 MB free, 512 MB with `--slim` | Wine and prefix only, about 1.15 GB measured untrimmed with both DLL copies kept, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
 | CPU and GPU | One shared CPU core is enough, no GPU. Measured CPU time 0.6 to 0.7 s per app start. Software Vulkan and llvmpipe on CPU, one thread by default | Same CPU rendering, configured by hand | 1 GHz or faster, 2 or more cores, TPM 2.0, Secure Boot, DirectX 12 graphics, Microsoft specification |
 | Setup | One command, `./setup.sh`, pinned Wine, SHA-256 check, rerun safe | Install Wine, prefix, display, audio, and patches by hand | Install Windows, drivers, updates, and a licence on a second machine or partition |
 | App start, measured here | Luke Capture `--version` warm median matches plain Wine within noise in the 1 Jan 2027 remeasure, 7.1 s against 7.2 s on a loaded machine. Cold virtual display starts in about 0.12 s, polled, not a fixed 2 s sleep | Same app: cold 3.6 s, warm median 0.6 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
@@ -76,7 +76,7 @@ and this lab does not claim them.
 - **Display capture fallback:** FFmpeg `x11grab` records what the app drew on the virtual display.
 - **Virtual duplication capture:** `winrun vcapture` emits frames with present times and dirty rectangles as JSON lines, the test data DXGI Desktop Duplication and Windows Graphics Capture provide on Windows. Virtual framebuffer data, not GPU proof.
 - **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
-- **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default.
+- **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default. Setup trims headers, man pages, and static libraries, hardlinks prefix DLLs to the runtime copies, and `--slim` drops the 32-bit DLL set for 64-bit-only testing at about 380 MB total.
 - **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
 
 ## Installation
@@ -114,7 +114,7 @@ Useful options:
 ./winrun setup            # same setup through the main entry point
 ```
 
-Disk need is about 1 GB free for Wine and the prefix. The pinned Wine
+Disk need is about 768 MB free for Wine and the prefix, or about 512 MB with `./setup.sh --slim` for 64-bit apps only. The pinned Wine
 build is x86_64 with glibc 2.27 or newer. On other architectures,
 install Wine from the distribution and use `--system-wine`.
 
@@ -192,7 +192,7 @@ virtual display.
 
 | Factor | Windows App Lab, measured here | Plain Wine, measured here | Real Windows, published data |
 | --- | --- | --- | --- |
-| App size on disk | Zip 406 MiB, extracted 963 MB, plus lab about 1.1 GB | Same zip and extracted size, plus Wine and prefix about 1.2 GB | Same app. Blender lists no disk minimum; the zip is the same 406 MiB |
+| App size on disk | Zip 406 MiB, extracted 963 MB, plus lab about 674 MB | Same zip and extracted size, plus Wine and prefix about 1.15 GB | Same app. Blender lists no disk minimum; the zip is the same 406 MiB |
 | RAM, background render | Peak RSS 684 to 705 MB for the process tree. `--no-display` run: 684 MB, no Xvfb at all | Peak RSS 694 to 942 MB across warm runs | Official minimum 8 GB system RAM, recommended 32 GB, [Blender requirements](https://www.blender.org/download/requirements/) |
 | RAM, GUI | Blender process about 1.18 GB RSS on the virtual display, screenshot verified | Not measured; same Wine and llvmpipe path | GPU with 2 GB VRAM minimum, 8 GB recommended, OpenGL 4.3 and Vulkan 1.3, Blender requirements |
 | CPU | Render CPU time 8.5 to 9.3 s, render itself 3.2 to 3.5 s inside Blender | Render CPU time 8.0 s, render itself 3.4 to 3.7 s | Minimum 4 cores with SSE4.2, recommended 8 cores, Blender requirements |
