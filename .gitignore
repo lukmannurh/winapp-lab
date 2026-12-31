@@ -12,3 +12,4 @@ __pycache__/
 .env
 .setup-cache/
 *.tar.xz
+services/vcapture
