@@ -31,7 +31,7 @@ WINE_URL = ("https://github.com/Kron4ek/Wine-Builds/releases/download/"
 WINE_SHA256 = "f4b0b25f0814bbef17e272bca8bb689629540927802cfaef94675b9395233421"
 WINE_DIR = os.path.join(ROOT, "runtime", "wine")
 PREFIX = os.path.join(ROOT, "prefix")
-MIN_FREE_MB = 1024
+MIN_FREE_MB = 768
 
 # Tool name -> package name per package manager. Only missing tools are
 # installed, with recommended extras off where the manager supports it.
@@ -195,11 +195,14 @@ def safe_members(tf, dest):
         target = os.path.realpath(os.path.join(dest, m.name))
         if target != dest_real and not target.startswith(dest_real + os.sep):
             raise SystemExit(f"unsafe path in archive: {m.name}")
-        # Runtime only: C headers and man pages are about 70 MB of the
-        # archive and no test app needs them.
+        # Runtime only: C headers and man pages are about 70 MB and
+        # static .a libraries about 102 MB of the archive (measured
+        # 1 Jan 2027). No test app loads either at run time.
         parts = m.name.split('/')
         if len(parts) > 1 and (parts[1] == 'include' or
                                parts[1:3] == ['share', 'man']):
+            continue
+        if m.name.endswith('.a'):
             continue
         if m.issym() or m.islnk():
             link = os.path.realpath(os.path.join(dest, os.path.dirname(m.name),
@@ -354,6 +357,80 @@ def create_prefix(check_only):
     return ok and r.returncode == 0
 
 
+def dedupe_prefix(check_only=False):
+    """Hardlink prefix DLL copies to the identical runtime files.
+
+    wineboot copies about 306 MB of DLLs into the prefix (754 files,
+    hash-identical to runtime/wine, measured 1 Jan 2027). Plain Wine
+    keeps both copies. Hardlinks keep one copy on disk; the app sees
+    the same files. Only hash-identical files are linked, and only
+    inside the prefix windows folder.
+    """
+    lib = os.path.join(WINE_DIR, "lib", "wine")
+    win = os.path.join(PREFIX, "drive_c", "windows")
+    if not (os.path.isdir(lib) and os.path.isdir(win)):
+        return 0
+    index = {}
+    for arch in ("x86_64-windows", "i386-windows"):
+        for root, _dirs, files in os.walk(os.path.join(lib, arch)):
+            for name in files:
+                path = os.path.join(root, name)
+                index.setdefault((name.lower(), os.path.getsize(path)),
+                                 []).append(path)
+    linked = saved = 0
+    for root, _dirs, files in os.walk(win):
+        for name in files:
+            path = os.path.join(root, name)
+            if os.path.islink(path):
+                continue
+            size = os.path.getsize(path)
+            cands = index.get((name.lower(), size))
+            if not cands:
+                continue
+            if any(os.path.samefile(path, c) for c in cands):
+                continue
+            digest = sha256_of(path)
+            match = next((c for c in cands if sha256_of(c) == digest), None)
+            if not match:
+                continue
+            if check_only:
+                linked += 1
+                saved += size
+                continue
+            tmp = path + ".dedupe"
+            try:
+                os.link(match, tmp)
+                os.replace(tmp, path)
+            except OSError:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+                continue
+            linked += 1
+            saved += size
+    if linked:
+        log("prefix", f"dedupe: {linked} files hardlinked to runtime, "
+                      f"{saved // (1 << 20)} MB saved")
+    return saved
+
+
+def slim_wine(check_only=False):
+    """64-bit-only profile: drop the 32-bit Windows DLL set.
+
+    i386-windows is about 294 MB after the static-library trim
+    (measured 1 Jan 2027). Removing it keeps 64-bit apps working and
+    breaks 32-bit apps, so it is opt-in with --slim.
+    """
+    target = os.path.join(WINE_DIR, "lib", "wine", "i386-windows")
+    if not os.path.isdir(target):
+        log("wine", "slim: 32-bit DLL set already absent")
+        return
+    if check_only:
+        log("wine", "slim: would remove 32-bit DLL set (about 294 MB)")
+        return
+    shutil.rmtree(target)
+    log("wine", "slim: removed 32-bit DLL set; 64-bit apps only")
+
+
 def build_vcapture(check_only):
     """Compile services/vcapture.c when a C compiler is already present.
 
@@ -445,6 +522,9 @@ def main(argv=None):
                     help="keep the downloaded Wine archive")
     ap.add_argument("--force", action="store_true",
                     help="continue even with low free disk")
+    ap.add_argument("--slim", action="store_true",
+                    help="64-bit apps only: drop the 32-bit DLL set, "
+                         "about 294 MB smaller")
     a = ap.parse_args(argv)
 
     if platform.system() != "Linux":
@@ -470,8 +550,12 @@ def main(argv=None):
     build_vcapture(a.check)
     build_vk_compat(a.check)
     ok = install_wine(a.check, a.system_wine, a.keep_tar) and ok
+    if wine_ready() and a.slim:
+        slim_wine(a.check)
     if wine_ready() or a.check:
         ok = create_prefix(a.check) and ok
+    if wine_ready():
+        dedupe_prefix(a.check)
 
     if a.check:
         print("check done; run ./setup.sh to install what is missing")
