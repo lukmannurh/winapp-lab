@@ -116,7 +116,7 @@ def ensure_audio():
 
 def ensure_proxy():
     env = dict(os.environ)
-    r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080'], capture_output=True)
+    r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18081'], capture_output=True)
     if r.returncode == 0:
         return None
     bridge = os.path.join(ROOT, CFG['proxy_bridge'])
@@ -125,7 +125,7 @@ def ensure_proxy():
     p = subprocess.Popen([sys.executable, bridge], env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(lambda: subprocess.run(
-        ['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080'],
+        ['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18081'],
         capture_output=True).returncode == 0)
     return p
 
@@ -169,6 +169,18 @@ def run_app(exe, args, is_app=False):
     if is_app:
         toast_forward(args)
     env = base_env()
+    # Vulkan compat layer: hides VK_KHR_maintenance4, whose
+    # vkGetDeviceBufferMemoryRequirementsKHR crashes in Wine's unix
+    # call (Blender 5.3.1 GUI Vulkan, traced 1 Jan 2027). Built by
+    # setup when a C compiler is present. Auto for blender.exe,
+    # opt in for other apps with WINAPP_VULKAN_COMPAT=1.
+    layer_dir = os.path.join(ROOT, 'services')
+    if (os.environ.get('WINAPP_VULKAN_COMPAT') == '1'
+            or os.path.basename(exe).lower() == 'blender.exe') \
+            and os.path.exists(os.path.join(layer_dir, 'libvk_compat.so')):
+        env['VK_ADD_LAYER_PATH'] = layer_dir
+        prev = env.get('VK_INSTANCE_LAYERS', '')
+        env['VK_INSTANCE_LAYERS'] = (prev + ':' if prev else '') + 'VK_LAYER_WINAPP_compat'
     if no_display:
         env['DISPLAY'] = ''
     try:
@@ -210,6 +222,7 @@ def probe():
     icd_dir = '/usr/share/vulkan/icd.d'
     icds = sorted(os.listdir(icd_dir)) if os.path.isdir(icd_dir) else []
     add('lavapipe Vulkan (software)', 'PRESENT' if 'lvp_icd.json' in icds else 'ABSENT', 'CPU rasterizer, not a GPU')
+    add('Vulkan compat layer', 'PRESENT' if os.path.exists(os.path.join(ROOT,'services','libvk_compat.so')) else 'ABSENT', 'hides VK_KHR_maintenance4; Blender GUI Vulkan in Wine, auto for blender.exe')
     add('gfxstream/virtio ICD', 'PRESENT' if any('gfxstream' in i or 'virtio' in i for i in icds) else 'ABSENT',
         'needs a host GPU device to work')
     add('DXGI DuplicateOutput', 'WINE-NO', 'E_NOTIMPL in Wine; virtual alternative: winrun vcapture')

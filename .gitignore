@@ -13,3 +13,5 @@ __pycache__/
 .setup-cache/
 *.tar.xz
 services/vcapture
+services/libvk_compat.so
+services/VkLayer_winapp_compat.json

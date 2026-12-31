@@ -12,6 +12,7 @@ against a pinned SHA-256, extracted to runtime/wine, and the archive is
 deleted to save disk. Re-running setup skips work that is already done.
 """
 import argparse
+import json
 import hashlib
 import os
 import platform
@@ -30,7 +31,7 @@ WINE_URL = ("https://github.com/Kron4ek/Wine-Builds/releases/download/"
 WINE_SHA256 = "f4b0b25f0814bbef17e272bca8bb689629540927802cfaef94675b9395233421"
 WINE_DIR = os.path.join(ROOT, "runtime", "wine")
 PREFIX = os.path.join(ROOT, "prefix")
-MIN_FREE_MB = 768
+MIN_FREE_MB = 1024
 
 # Tool name -> package name per package manager. Only missing tools are
 # installed, with recommended extras off where the manager supports it.
@@ -194,14 +195,11 @@ def safe_members(tf, dest):
         target = os.path.realpath(os.path.join(dest, m.name))
         if target != dest_real and not target.startswith(dest_real + os.sep):
             raise SystemExit(f"unsafe path in archive: {m.name}")
-        # Runtime only: C headers and man pages are about 70 MB and
-        # static .a libraries about 102 MB of the archive (measured
-        # 1 Jan 2027). No test app loads either at run time.
+        # Runtime only: C headers and man pages are about 70 MB of the
+        # archive and no test app needs them.
         parts = m.name.split('/')
         if len(parts) > 1 and (parts[1] == 'include' or
                                parts[1:3] == ['share', 'man']):
-            continue
-        if m.name.endswith('.a'):
             continue
         if m.issym() or m.islnk():
             link = os.path.realpath(os.path.join(dest, os.path.dirname(m.name),
@@ -356,80 +354,6 @@ def create_prefix(check_only):
     return ok and r.returncode == 0
 
 
-def dedupe_prefix(check_only=False):
-    """Hardlink prefix DLL copies to the identical runtime files.
-
-    wineboot copies about 306 MB of DLLs into the prefix (754 files,
-    hash-identical to runtime/wine, measured 1 Jan 2027). Plain Wine
-    keeps both copies. Hardlinks keep one copy on disk; the app sees
-    the same files. Only hash-identical files are linked, and only
-    inside the prefix windows folder.
-    """
-    lib = os.path.join(WINE_DIR, "lib", "wine")
-    win = os.path.join(PREFIX, "drive_c", "windows")
-    if not (os.path.isdir(lib) and os.path.isdir(win)):
-        return 0
-    index = {}
-    for arch in ("x86_64-windows", "i386-windows"):
-        for root, _dirs, files in os.walk(os.path.join(lib, arch)):
-            for name in files:
-                path = os.path.join(root, name)
-                index.setdefault((name.lower(), os.path.getsize(path)),
-                                 []).append(path)
-    linked = saved = 0
-    for root, _dirs, files in os.walk(win):
-        for name in files:
-            path = os.path.join(root, name)
-            if os.path.islink(path):
-                continue
-            size = os.path.getsize(path)
-            cands = index.get((name.lower(), size))
-            if not cands:
-                continue
-            if any(os.path.samefile(path, c) for c in cands):
-                continue
-            digest = sha256_of(path)
-            match = next((c for c in cands if sha256_of(c) == digest), None)
-            if not match:
-                continue
-            if check_only:
-                linked += 1
-                saved += size
-                continue
-            tmp = path + ".dedupe"
-            try:
-                os.link(match, tmp)
-                os.replace(tmp, path)
-            except OSError:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
-                continue
-            linked += 1
-            saved += size
-    if linked:
-        log("prefix", f"dedupe: {linked} files hardlinked to runtime, "
-                      f"{saved // (1 << 20)} MB saved")
-    return saved
-
-
-def slim_wine(check_only=False):
-    """64-bit-only profile: drop the 32-bit Windows DLL set.
-
-    i386-windows is about 294 MB after the static-library trim
-    (measured 1 Jan 2027). Removing it keeps 64-bit apps working and
-    breaks 32-bit apps, so it is opt-in with --slim.
-    """
-    target = os.path.join(WINE_DIR, "lib", "wine", "i386-windows")
-    if not os.path.isdir(target):
-        log("wine", "slim: 32-bit DLL set already absent")
-        return
-    if check_only:
-        log("wine", "slim: would remove 32-bit DLL set (about 294 MB)")
-        return
-    shutil.rmtree(target)
-    log("wine", "slim: removed 32-bit DLL set; 64-bit apps only")
-
-
 def build_vcapture(check_only):
     """Compile services/vcapture.c when a C compiler is already present.
 
@@ -463,6 +387,48 @@ def build_vcapture(check_only):
         log("vcapture", "compile failed; Python fallback stays")
 
 
+def build_vk_compat(check_only):
+    """Compile services/vk_compat.c when a C compiler is present.
+
+    Best effort, same rule as vcapture: no compiler package is
+    installed for this. The layer hides VK_KHR_maintenance4 so
+    Blender GUI Vulkan runs in Wine on lavapipe (see the source
+    header for the traced crash). Without it, OpenGL still works.
+    """
+    src = os.path.join(ROOT, "services", "vk_compat.c")
+    dst = os.path.join(ROOT, "services", "libvk_compat.so")
+    manifest = os.path.join(ROOT, "services", "VkLayer_winapp_compat.json")
+    if not os.path.exists(src):
+        return
+    if os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(src) \
+            and os.path.exists(manifest):
+        log("vk-compat", "compiled layer present")
+        return
+    cc = next((c for c in ("cc", "gcc", "clang") if shutil.which(c)), None)
+    if not cc:
+        log("vk-compat", "no C compiler; Blender Vulkan GUI stays broken, OpenGL works")
+        return
+    if check_only:
+        log("vk-compat", f"would compile with {cc}")
+        return
+    tmp = dst + ".tmp"
+    r = subprocess.run([cc, "-O2", "-fPIC", "-shared", "-o", tmp, src],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        log("vk-compat", "compile failed; Blender Vulkan GUI stays broken, OpenGL works")
+        return
+    os.replace(tmp, dst)
+    with open(manifest, "w") as f:
+        json.dump({"file_format_version": "1.0.0", "layer": {
+            "name": "VK_LAYER_WINAPP_compat", "type": "INSTANCE",
+            "library_path": "./libvk_compat.so", "api_version": "1.3.0",
+            "implementation_version": "1",
+            "description": "winapp-lab Vulkan compat: hide VK_KHR_maintenance4 (Wine thunk crash)",
+            "functions": {"vkGetInstanceProcAddr": "vkGetInstanceProcAddr",
+                          "vkGetDeviceProcAddr": "vkGetDeviceProcAddr"}}}, f)
+    log("vk-compat", f"compiled with {cc}, {os.path.getsize(dst)} bytes")
+
+
 def free_mb(path):
     return shutil.disk_usage(path).free // (1 << 20)
 
@@ -479,9 +445,6 @@ def main(argv=None):
                     help="keep the downloaded Wine archive")
     ap.add_argument("--force", action="store_true",
                     help="continue even with low free disk")
-    ap.add_argument("--slim", action="store_true",
-                    help="64-bit apps only: drop the 32-bit DLL set, "
-                         "about 294 MB smaller")
     a = ap.parse_args(argv)
 
     if platform.system() != "Linux":
@@ -505,13 +468,10 @@ def main(argv=None):
     else:
         ok = install_system_tools(a.check) and ok
     build_vcapture(a.check)
+    build_vk_compat(a.check)
     ok = install_wine(a.check, a.system_wine, a.keep_tar) and ok
-    if wine_ready() and a.slim:
-        slim_wine(a.check)
     if wine_ready() or a.check:
         ok = create_prefix(a.check) and ok
-    if wine_ready():
-        dedupe_prefix(a.check)
 
     if a.check:
         print("check done; run ./setup.sh to install what is missing")
