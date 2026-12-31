@@ -30,28 +30,27 @@ manual testing on a real Windows desktop is the right route instead.
 
 ![How Windows App Lab fits together](assets/architecture.svg)
 
-The table compares three ways to test the same Windows app. Windows
-App Lab does not install Windows. It runs the app on Linux through
-Wine and adds the missing test services. Plain Wine is the same base
-without those services. A real Windows PC is a separate machine used
-for manual testing.
+The table compares the same tested apps three ways. Windows App Lab
+does not install Windows. It runs the app on Linux through Wine and
+adds the missing test services. Plain Wine is the same base without
+those services. A real Windows PC is a separate machine used for
+manual testing.
 
 Lab and plain Wine numbers were measured on this Linux machine on
-1 January 2027, unless a row says target. Real Windows was not
-measured here, so the table makes no RAM or speed claim for it. The
-app under test needs its own RAM and disk in every column.
+1 January 2027. Real Windows was not measured here. Its column gives
+published app requirements where they exist, and says not measured
+where they do not. The app under test needs its own RAM and disk in
+every column. Full scenario detail is under
+[Tested apps](#tested-apps).
 
-| Question | Windows App Lab on Linux | Plain Wine on Linux | Real Windows PC |
+| Tested app | Windows App Lab on Linux, measured | Plain Wine on Linux | Real Windows PC |
 | --- | --- | --- | --- |
-| Where does the test run? | On the agent, VPS, or Linux server you already have. No Windows is installed | On the same Linux machine | On a separate Windows machine |
-| Setup | One command, `./setup.sh`. Pinned Wine, SHA-256 check, safe to rerun | Install and configure Wine, prefix, display, audio, and patches by hand | Use the Windows PC and install the app there |
-| Disk for the test environment | About 674 MB installed, or about 380 MB with `--slim` for 64-bit apps. Keep 768 MB free, or 512 MB with `--slim` | About 1.15 GB measured for untrimmed Wine and prefix | Windows is already on that PC. Its disk use is not counted or measured here |
-| RAM for the test environment | 512 MB target for light apps, not yet proven on a real 512 MB machine. Measured: light app peak RSS 48 MB, Wine process tree about 25 MB PSS, Xvfb 35 to 51 MB PSS. Audio starts only when requested. CLI and `--no-display` start no display | Same Wine base. Display and audio are manual and can stay running | Depends on the PC and the app. Not measured here |
-| CPU and GPU | One shared CPU core is enough for light apps. No GPU needed. Software Vulkan and llvmpipe render on CPU with one thread by default | Same CPU rendering, configured by hand | Real CPU and GPU in that PC, if present |
-| App start speed | Luke Capture `--version` warm median 7.1 s on a loaded machine | 7.2 s for the same app and machine. The difference is within noise | Not measured here. The app runs natively, without Wine |
-| Display, speaker, microphone | Virtual display, optional second monitor, and PipeWire speaker and microphone with measured loopback | None until you build them | Physical display, speaker, and microphone |
-| Capture and evidence | `capture` records the virtual display. `vcapture` gives frames, present times, and dirty rectangles. `doctor` and `probe` give counted evidence | Manual checks. GDI `BitBlt` can miss GPU content | DXGI Desktop Duplication and Windows Graphics Capture can work on real hardware. Evidence is manual or needs a separate stack |
-| Licence | Free. No Windows licence | Free | Windows licence on that PC |
+| Blender 5.3.1, 406 MiB zip, 963 MB extracted | Pass. Cycles CPU render 320x180: wall 17.4 s with `--no-display`, peak RSS 684 to 705 MB, render 3.2 to 3.5 s inside Blender. GUI pass with OpenGL and default Vulkan on lavapipe, about 1.18 GB RSS, screenshot verified | Render pass: wall 17.4 to 17.7 s, peak RSS 694 to 942 MB, render 3.4 to 3.7 s. Default Vulkan GUI exits silently, same Wine crash, no compat layer | Not measured here. Blender published minimum: 8 GB system RAM, GPU 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3, 4 cores with SSE4.2. Recommended: 32 GB RAM, 8 GB VRAM, 8 cores |
+| Luke Capture 2.0.0-rc.15 | Pass. `--version` warm median 7.1 s on a loaded machine, light app peak RSS 48 MB. `--self-check` pass: PNG, JPG, and WebP round-trips, monitor detection, complete ID/EN text | `--version` warm median 7.2 s, same app and machine. Difference within noise. No virtual display, audio, capture, or evidence services | Not measured here. The app runs natively, without Wine |
+| Notepad++ 8.9.9.1 portable x64 | Pass. GUI opened a text file on the virtual display, content visible in a screenshot. Wine tree about 25 MB PSS, Xvfb 35 to 51 MB PSS at 1024x600 | Not measured separately. Same Wine base, but no virtual display or screenshot service until you build them | Not measured here |
+| SumatraPDF 3.5.2 64-bit portable | Pass. GUI opened a one-page PDF on the virtual display, page 1 of 1 visible in a screenshot | Not measured separately. Same Wine base, no display service | Not measured here |
+| PuTTY Plink 0.85 64-bit | Pass. `plink -V` printed the release and build platform. CLI runs start no display and no audio | Not measured separately. Same Wine base | Not measured here |
+| Test environment itself | About 674 MB installed, or about 380 MB with `--slim` for 64-bit apps. One command setup, pinned Wine, SHA-256 check. 512 MB RAM target for light apps, not yet proven on a real 512 MB machine. One shared CPU core, no GPU | About 1.15 GB measured for untrimmed Wine and prefix. Install and configure Wine, prefix, display, audio, and patches by hand | Windows is already on that PC. Its disk and RAM use are not counted or measured here. Windows licence on that PC |
 
 Against plain Wine, the lab advantage is disk, setup, services, and
 evidence, not raw app start speed. It uses about 674 MB against
