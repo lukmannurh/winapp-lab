@@ -26,14 +26,25 @@ Windows App Lab supplies those missing test services around Wine, so
 the agent can run the app and collect evidence on the machine it
 already has.
 
-| Agent task on Linux, no Windows | Without this lab | With Windows App Lab |
-| --- | --- | --- |
-| Install the test runtime | Manual Wine, display, audio, and graphics setup | One command, `./setup.sh`, pinned Wine with SHA-256 check, rerun safe |
-| Start a Windows app and CLI flows | No Windows desktop to run them on | `./winrun run App.exe` in an isolated prefix |
-| See and record the GUI | Headless, nothing to capture | Virtual display, optional second monitor, `./winrun capture` records what the app drew |
-| Test speaker and microphone paths | No sound card | PipeWire virtual speaker and microphone, loopback measured |
-| Run graphics code with no GPU | No GPU device | Software Vulkan through lavapipe and llvmpipe on CPU, one thread by default |
-| Repeat a test the same way | Hand-built setup drifts between runs | Lazy services, low-resource defaults, `doctor` checks, counted pass, fail, and untestable scenarios |
+| Factor | Windows App Lab | Plain Wine | Real Windows 11 |
+| --- | --- | --- | --- |
+| Minimum RAM | 1 GB target. CLI peak about 39 MB, display and audio about 78 MB, measured | Same Wine, but display, audio, and graphics setup is manual | 4 GB minimum, Microsoft specification |
+| Disk | About 1.2 GB installed: Wine 817 MB, prefix 334 MB, measured. Repository 297 KB | Wine and prefix only, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
+| CPU and GPU | Runs on a shared 1.5 CPU quota with no GPU. Software Vulkan and llvmpipe on CPU, one thread by default | Same CPU rendering, configured by hand | Compatible 64-bit CPU, TPM 2.0, Secure Boot, DirectX 12 graphics |
+| Setup | One command, `./setup.sh`, pinned Wine, SHA-256 check, rerun safe | Install Wine, prefix, display, audio, and patches by hand | Install Windows, drivers, updates, and a licence on a second machine or partition |
+| App start, measured here | Luke Capture `--version` median 7.6 s through `winrun`, services checked first | Same app median 6.7 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
+| Display, speaker, microphone | Virtual display, second monitor, PipeWire speaker and microphone with measured loopback | None until you build them | Real display, speaker, and microphone |
+| Screen capture | `./winrun capture` records the virtual display. `./winrun vcapture` gives frames, present times, and dirty rectangles, the test data Desktop Duplication and Graphics Capture give on Windows | GDI `BitBlt` inside the app only. GPU content can be black | DXGI Desktop Duplication and Windows Graphics Capture on the GPU |
+| Repeatable evidence | `doctor`, `probe`, counted pass, fail, and untestable scenarios, isolated prefix, reset by deleting the prefix | No checks, setup drifts between runs | Manual testing, or a separate automation stack |
+| Cost and licence | Free. MIT and LGPL-2.1-or-later. No Windows licence | Free, LGPL | Windows licence required |
+| Hardware proof | No. DXGI, Graphics Capture, real GPU, microphone, and speaker still need real Windows | No | Yes. This is the reference |
+
+The lab wins where an agent works: small spec, one-command setup, no
+second machine, no licence, virtual services, and counted evidence on
+the Linux machine it already has. Plain Wine starts an app about a
+second faster here because it checks nothing and starts nothing.
+Real Windows wins on hardware truth. Use the lab to test every day,
+and real Windows to prove the hardware paths.
 
 The goal is repeatable evidence, not a Windows replacement. Count
 every scenario. Record pass, fail, and untestable results with a
@@ -61,6 +72,7 @@ and this lab does not claim them.
 - **Virtual audio:** PipeWire provides `war_speaker` and `war_mic`. Audio played to the speaker can be recorded from the microphone.
 - **Software graphics:** Mesa lavapipe provides a CPU Vulkan device. WineD3D can use llvmpipe for Direct3D rendering.
 - **Display capture fallback:** FFmpeg `x11grab` records what the app drew on the virtual display.
+- **Virtual duplication capture:** `winrun vcapture` emits frames with present times and dirty rectangles as JSON lines, the test data DXGI Desktop Duplication and Windows Graphics Capture provide on Windows. Virtual framebuffer data, not GPU proof.
 - **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
 - **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default.
 - **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
@@ -133,6 +145,7 @@ Record the virtual display:
 ```bash
 ./winrun probe
 ./winrun capture out.mp4 3
+./winrun vcapture --frames 30 --fps 10 --out frames.jsonl
 ```
 
 Stop the Wine server for the test prefix:
