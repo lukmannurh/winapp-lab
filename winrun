@@ -10,6 +10,7 @@ Commands:
   winrun services display  start Xvfb, or Xorg dummy dual display with --dual
   winrun probe             light capability matrix, starts no service
   winrun capture <out.mp4> [seconds]
+  winrun vcapture [--frames N] [--fps N] [--out frames.jsonl]
                            record the virtual display from the Linux side
                            with FFmpeg x11grab (fallback, not DXGI or WGC)
   winrun stop              stop the Wine server for this prefix
@@ -174,8 +175,8 @@ def probe():
     add('lavapipe Vulkan (software)', 'PRESENT' if 'lvp_icd.json' in icds else 'ABSENT', 'CPU rasterizer, not a GPU')
     add('gfxstream/virtio ICD', 'PRESENT' if any('gfxstream' in i or 'virtio' in i for i in icds) else 'ABSENT',
         'needs a host GPU device to work')
-    add('DXGI DuplicateOutput', 'WINE-NO', 'E_NOTIMPL in Wine; use winrun capture or GDI BitBlt fallback')
-    add('Windows Graphics Capture', 'WINE-NO', 'class not registered in Wine; use winrun capture fallback')
+    add('DXGI DuplicateOutput', 'WINE-NO', 'E_NOTIMPL in Wine; virtual alternative: winrun vcapture')
+    add('Windows Graphics Capture', 'WINE-NO', 'class not registered in Wine; virtual alternative: winrun vcapture')
     add('GDI BitBlt/PrintWindow', 'FALLBACK', 'in-app capture under Wine; GPU content can be black')
     for tool in ('pipewire','pactl','ffmpeg','Xvfb'):
         add('tool ' + tool, 'PRESENT' if shutil.which(tool) else 'ABSENT', shutil.which(tool) or 'not found')
@@ -229,6 +230,13 @@ def main(argv):
              '-i', DISPLAY, '-t', seconds, '-c:v', 'libx264',
              '-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p',
              '-y', os.path.abspath(rest[0])], env=env).returncode
+    if cmd == 'vcapture':
+        ensure_display()
+        wpx, hpx = CFG['resolution']
+        return subprocess.run(
+            [sys.executable, os.path.join(ROOT, 'services', 'vcapture.py'),
+             '--display', DISPLAY, '--size', f'{wpx}x{hpx}'] + rest,
+            env=base_env()).returncode
     if cmd == 'stop':
         subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
         print('wine server stopped'); return 0
