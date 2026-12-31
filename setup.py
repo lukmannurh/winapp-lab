@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""One-command setup for Windows App Lab.
+
+    ./setup.sh            install missing system tools, download the pinned
+                          portable Wine build, verify its SHA-256, create
+                          the isolated prefix, then run the doctor checks
+    ./setup.sh --check    report what is missing, change nothing
+
+No large binary is stored in the repository. Wine (about 98 MB) is
+downloaded once from the official Kron4ek Wine-Builds release, verified
+against a pinned SHA-256, extracted to runtime/wine, and the archive is
+deleted to save disk. Re-running setup skips work that is already done.
+"""
+import argparse
+import hashlib
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+WINE_NAME = "wine-12.0-rc2-amd64-wow64"
+WINE_URL = ("https://github.com/Kron4ek/Wine-Builds/releases/download/"
+            "12.0-rc2/" + WINE_NAME + ".tar.xz")
+WINE_SHA256 = "f4b0b25f0814bbef17e272bca8bb689629540927802cfaef94675b9395233421"
+WINE_DIR = os.path.join(ROOT, "runtime", "wine")
+PREFIX = os.path.join(ROOT, "prefix")
+MIN_FREE_MB = 1024
+
+# Tool name -> package name per package manager. Only missing tools are
+# installed, with recommended extras off where the manager supports it.
+PACKAGES = {
+    "apt-get": {
+        "Xvfb": "xvfb", "ffmpeg": "ffmpeg", "ffprobe": "ffmpeg",
+        "xdotool": "xdotool", "xdpyinfo": "x11-utils",
+        "pipewire": "pipewire", "wireplumber": "wireplumber",
+        "pipewire-pulse": "pipewire-pulse", "pactl": "pulseaudio-utils",
+        "vulkaninfo": "vulkan-tools", "dbus-run-session": "dbus",
+        "xz": "xz-utils",
+    },
+    "dnf": {
+        "Xvfb": "xorg-x11-server-Xvfb", "ffmpeg": "ffmpeg",
+        "ffprobe": "ffmpeg", "xdotool": "xdotool",
+        "xdpyinfo": "xorg-x11-utils", "pipewire": "pipewire",
+        "wireplumber": "wireplumber",
+        "pipewire-pulse": "pipewire-pulseaudio",
+        "pactl": "pulseaudio-utils", "vulkaninfo": "vulkan-tools",
+        "dbus-run-session": "dbus-daemon", "xz": "xz",
+    },
+    "pacman": {
+        "Xvfb": "xorg-server-xvfb", "ffmpeg": "ffmpeg",
+        "ffprobe": "ffmpeg", "xdotool": "xdotool",
+        "xdpyinfo": "xorg-xdpyinfo", "pipewire": "pipewire",
+        "wireplumber": "wireplumber",
+        "pipewire-pulse": "pipewire-pulse", "pactl": "libpulse",
+        "vulkaninfo": "vulkan-tools", "dbus-run-session": "dbus",
+        "xz": "xz",
+    },
+    "apk": {
+        "Xvfb": "xvfb", "ffmpeg": "ffmpeg", "ffprobe": "ffmpeg",
+        "xdotool": "xdotool", "xdpyinfo": "xpyinfo",
+        "pipewire": "pipewire", "wireplumber": "wireplumber",
+        "pipewire-pulse": "pipewire-pulse",
+        "pactl": "pulseaudio-utils", "vulkaninfo": "vulkan-tools",
+        "dbus-run-session": "dbus", "xz": "xz",
+    },
+    "zypper": {
+        "Xvfb": "xorg-x11-server", "ffmpeg": "ffmpeg",
+        "ffprobe": "ffmpeg", "xdotool": "xdotool",
+        "xdpyinfo": "xdpyinfo", "pipewire": "pipewire",
+        "wireplumber": "wireplumber",
+        "pipewire-pulse": "pipewire-pulseaudio",
+        "pactl": "pulseaudio-utils", "vulkaninfo": "vulkan-tools",
+        "dbus-run-session": "dbus-1", "xz": "xz",
+    },
+}
+# Extra packages with no single command name: software Vulkan (lavapipe)
+# and CA certificates for the download.
+EXTRA = {
+    "apt-get": ["mesa-vulkan-drivers", "ca-certificates"],
+    "dnf": ["mesa-vulkan-drivers", "ca-certificates"],
+    "pacman": ["vulkan-swrast", "ca-certificates"],
+    "apk": ["mesa-vulkan-swrast", "ca-certificates"],
+    "zypper": ["Mesa-vulkan-device-select", "ca-certificates"],
+}
+TOOLS = sorted({t for m in PACKAGES.values() for t in m})
+
+
+def log(step, message):
+    print(f"[{step}] {message}", flush=True)
+
+
+def missing_tools():
+    return [t for t in TOOLS if not shutil.which(t)]
+
+
+def lavapipe_present():
+    icd = "/usr/share/vulkan/icd.d/lvp_icd.json"
+    return os.path.exists(icd)
+
+
+def package_manager():
+    for name in PACKAGES:
+        if shutil.which(name):
+            return name
+    return None
+
+
+def sudo_prefix():
+    if os.geteuid() == 0:
+        return []
+    if shutil.which("sudo"):
+        return ["sudo"]
+    return None
+
+
+def install_system_tools(check_only):
+    missing = missing_tools()
+    need_extra = not lavapipe_present()
+    if not missing and not need_extra:
+        log("system", "all tools present, nothing to install")
+        return True
+    pm = package_manager()
+    if not pm:
+        log("system", "no supported package manager found "
+                      "(apt-get, dnf, pacman, apk, zypper)")
+        log("system", "install manually: " + ", ".join(missing))
+        return False
+    packages = sorted({PACKAGES[pm][t] for t in missing if t in PACKAGES[pm]})
+    if need_extra:
+        packages += [p for p in EXTRA[pm] if p not in packages]
+    if check_only:
+        log("system", f"missing tools: {', '.join(missing) or 'none'}")
+        log("system", f"would install with {pm}: {' '.join(packages)}")
+        return False
+    sudo = sudo_prefix()
+    if sudo is None:
+        log("system", "root or sudo is required to install: "
+                      + " ".join(packages))
+        return False
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    cmds = {
+        "apt-get": [["apt-get", "update", "-qq"],
+                    ["apt-get", "install", "-y", "-qq",
+                     "--no-install-recommends"] + packages],
+        "dnf": [["dnf", "install", "-y", "--setopt=install_weak_deps=False"]
+                + packages],
+        "pacman": [["pacman", "-Sy", "--noconfirm", "--needed"] + packages],
+        "apk": [["apk", "add", "--no-cache"] + packages],
+        "zypper": [["zypper", "--non-interactive", "install",
+                    "--no-recommends"] + packages],
+    }[pm]
+    for cmd in cmds:
+        log("system", "run: " + " ".join(sudo + cmd))
+        r = subprocess.run(sudo + cmd, env=env)
+        if r.returncode != 0:
+            log("system", f"install failed ({r.returncode}). On Fedora, "
+                          "ffmpeg needs the RPM Fusion repository.")
+            return False
+    still = missing_tools()
+    if still:
+        log("system", "still missing after install: " + ", ".join(still))
+        return False
+    log("system", "system tools ready")
+    return True
+
+
+def sha256_of(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_hash(path, expected):
+    actual = sha256_of(path)
+    if actual != expected:
+        raise SystemExit(f"SHA-256 mismatch for {path}:\n"
+                         f"  got      {actual}\n  expected {expected}\n"
+                         "Setup stopped. Nothing was extracted.")
+    return actual
+
+
+def safe_members(tf, dest):
+    """Yield members, rejecting paths outside dest and link escapes."""
+    dest_real = os.path.realpath(dest)
+    for m in tf.getmembers():
+        target = os.path.realpath(os.path.join(dest, m.name))
+        if target != dest_real and not target.startswith(dest_real + os.sep):
+            raise SystemExit(f"unsafe path in archive: {m.name}")
+        if m.issym() or m.islnk():
+            link = os.path.realpath(os.path.join(dest, os.path.dirname(m.name),
+                                                 m.linkname))
+            if not link.startswith(dest_real + os.sep):
+                raise SystemExit(f"unsafe link in archive: {m.name}")
+        yield m
+
+
+def download(url, dest):
+    part = dest + ".part"
+    log("wine", f"download {url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "winapp-lab"})
+    done = 0
+    with urllib.request.urlopen(req) as resp, open(part, "wb") as out:
+        total = int(resp.headers.get("Content-Length") or 0)
+        while True:
+            chunk = resp.read(1 << 20)
+            if not chunk:
+                break
+            out.write(chunk)
+            done += len(chunk)
+            if total:
+                print(f"\r[wine] {done // (1 << 20)} / "
+                      f"{total // (1 << 20)} MB", end="", flush=True)
+    print()
+    os.replace(part, dest)
+    return dest
+
+
+def wine_ready():
+    return os.path.isfile(os.path.join(WINE_DIR, "bin", "wine"))
+
+
+def ensure_executable():
+    """Some filesystems drop exec bits during extraction; restore them."""
+    for base, _dirs, files in os.walk(WINE_DIR):
+        for name in files:
+            path = os.path.join(base, name)
+            if os.path.islink(path):
+                continue
+            try:
+                with open(path, "rb") as f:
+                    is_elf = f.read(4) == b"\x7fELF"
+            except OSError:
+                continue
+            if is_elf:
+                os.chmod(path, os.stat(path).st_mode | 0o111)
+
+
+def install_wine(check_only, use_system, keep_tar):
+    if wine_ready():
+        ensure_executable()
+        log("wine", "portable Wine already present, skip download")
+        return True
+    if use_system:
+        wine = shutil.which("wine")
+        server = shutil.which("wineserver")
+        if not wine:
+            log("wine", "--system-wine given but no wine in PATH")
+            return False
+        if check_only:
+            log("wine", f"would link system Wine {wine}")
+            return False
+        bindir = os.path.join(WINE_DIR, "bin")
+        os.makedirs(bindir, exist_ok=True)
+        for src, name in ((wine, "wine"), (server, "wineserver")):
+            if src:
+                dst = os.path.join(bindir, name)
+                if os.path.lexists(dst):
+                    os.remove(dst)
+                os.symlink(src, dst)
+        log("wine", f"linked system Wine {wine}")
+        return True
+    if check_only:
+        log("wine", f"would download {WINE_NAME} (about 98 MB) "
+                    "and verify SHA-256")
+        return False
+    cache = os.path.join(ROOT, ".setup-cache")
+    os.makedirs(cache, exist_ok=True)
+    tar = os.path.join(cache, WINE_NAME + ".tar.xz")
+    if not os.path.exists(tar):
+        download(WINE_URL, tar)
+    verify_hash(tar, WINE_SHA256)
+    log("wine", "SHA-256 verified")
+    staging = os.path.join(cache, "extract")
+    if os.path.exists(staging):
+        shutil.rmtree(staging)
+    os.makedirs(staging)
+    with tarfile.open(tar) as tf:
+        tf.extractall(staging, members=safe_members(tf, staging))
+    # Archive top folder is the build name; move it to runtime/wine.
+    inner = os.path.join(staging, WINE_NAME)
+    if not os.path.isfile(os.path.join(inner, "bin", "wine")):
+        found = [d for d in os.listdir(staging)
+                 if os.path.isfile(os.path.join(staging, d, "bin", "wine"))]
+        if len(found) != 1:
+            raise SystemExit("wine binary not found in archive layout")
+        inner = os.path.join(staging, found[0])
+    os.makedirs(os.path.dirname(WINE_DIR), exist_ok=True)
+    if os.path.exists(WINE_DIR):
+        shutil.rmtree(WINE_DIR)
+    shutil.move(inner, WINE_DIR)
+    ensure_executable()
+    shutil.rmtree(staging, ignore_errors=True)
+    if not keep_tar:
+        os.remove(tar)
+        try:
+            os.rmdir(cache)
+        except OSError:
+            pass
+    r = subprocess.run([os.path.join(WINE_DIR, "bin", "wine"), "--version"],
+                       capture_output=True, text=True, timeout=60)
+    log("wine", "ready: " + (r.stdout.strip() or r.stderr.strip()))
+    return r.returncode == 0
+
+
+def create_prefix(check_only):
+    if os.path.exists(os.path.join(PREFIX, "system.reg")):
+        log("prefix", "prefix already exists, keep it")
+        return True
+    if check_only:
+        log("prefix", "would create isolated prefix with wineboot")
+        return False
+    env = dict(os.environ, WINEPREFIX=PREFIX, WINEARCH="win64",
+               WINEDEBUG="-all", DISPLAY=":99",
+               WINEDLLOVERRIDES="mscoree,mshtml=")
+    xvfb = None
+    if shutil.which("Xvfb"):
+        xvfb = subprocess.Popen(
+            ["Xvfb", ":99", "-screen", "0", "1024x600x24",
+             "-nolisten", "tcp"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(2)
+    try:
+        log("prefix", "create prefix (first run, can take a minute)")
+        r = subprocess.run(
+            ["nice", "-n", "19", os.path.join(WINE_DIR, "bin", "wineboot"),
+             "--init"], env=env, timeout=600)
+        subprocess.run([os.path.join(WINE_DIR, "bin", "wineserver"), "-w"],
+                       env=env, timeout=120)
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    # Isolation: drop the z: drive that maps the whole Linux filesystem.
+    zdrive = os.path.join(PREFIX, "dosdevices", "z:")
+    if os.path.islink(zdrive):
+        os.remove(zdrive)
+        log("prefix", "removed z: drive mapping to the Linux filesystem")
+    ok = os.path.exists(os.path.join(PREFIX, "system.reg"))
+    log("prefix", "ready" if ok else "creation failed")
+    return ok and r.returncode == 0
+
+
+def free_mb(path):
+    return shutil.disk_usage(path).free // (1 << 20)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Windows App Lab setup")
+    ap.add_argument("--check", action="store_true",
+                    help="report missing pieces, change nothing")
+    ap.add_argument("--skip-system", action="store_true",
+                    help="do not install system packages")
+    ap.add_argument("--system-wine", action="store_true",
+                    help="link the Wine from PATH instead of downloading")
+    ap.add_argument("--keep-tar", action="store_true",
+                    help="keep the downloaded Wine archive")
+    ap.add_argument("--force", action="store_true",
+                    help="continue even with low free disk")
+    a = ap.parse_args(argv)
+
+    if platform.system() != "Linux":
+        print("Windows App Lab setup supports Linux only.")
+        return 2
+    if platform.machine() not in ("x86_64", "AMD64") and not a.system_wine:
+        print(f"Pinned Wine build is x86_64; this machine is "
+              f"{platform.machine()}. Install Wine from your distribution "
+              "and re-run with --system-wine.")
+        return 2
+    free = free_mb(ROOT)
+    log("disk", f"{free} MB free")
+    if free < MIN_FREE_MB and not a.force and not wine_ready():
+        print(f"Need about {MIN_FREE_MB} MB free for Wine and the prefix. "
+              "Free space or re-run with --force.")
+        return 2
+
+    ok = True
+    if a.skip_system:
+        log("system", "skipped by --skip-system")
+    else:
+        ok = install_system_tools(a.check) and ok
+    ok = install_wine(a.check, a.system_wine, a.keep_tar) and ok
+    if wine_ready() or a.check:
+        ok = create_prefix(a.check) and ok
+
+    if a.check:
+        print("check done; run ./setup.sh to install what is missing")
+        return 0 if ok else 1
+    winrun = os.path.join(ROOT, "winrun")
+    if os.path.exists(winrun):
+        log("doctor", "run ./winrun doctor")
+        r = subprocess.run([sys.executable, winrun, "doctor"])
+        ok = ok and r.returncode == 0
+    print("setup " + ("complete" if ok else "finished with failures above"))
+    if ok:
+        print("next: ./winrun run /path/to/App.exe")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

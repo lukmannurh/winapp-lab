@@ -58,26 +58,44 @@ The goal is repeatable evidence. Count every scenario. Record pass, fail, and un
 
 ## Installation
 
-Requirements:
-
-- Linux
-- Python 3
-- Wine
-- Xvfb
-- FFmpeg and ffprobe
-- PipeWire, WirePlumber, and pipewire-pulse
-- xdotool
-- Mesa lavapipe for software Vulkan
-
-Clone the repository:
+One command installs everything:
 
 ```bash
 git clone https://github.com/lukmannurh/winapp-lab.git
 cd winapp-lab
-./winrun doctor
+./setup.sh
 ```
 
-No portable Wine build is included. Install Wine from your distribution, or place a verified portable build at `runtime/wine/bin/wine`. `harness/setup_wine.py` extracts a portable Wine archive only after its SHA-256 matches a known or supplied value.
+Setup does the following, in order:
+
+1. Installs missing system tools with the distribution package manager
+   (apt, dnf, pacman, apk, or zypper): Xvfb, FFmpeg, xdotool, PipeWire,
+   WirePlumber, pipewire-pulse, Mesa lavapipe, and small helpers.
+   Root or sudo is used only for this step, and only for missing tools.
+2. Downloads the pinned portable Wine build (about 98 MB) from the
+   official Kron4ek Wine-Builds release and verifies its SHA-256
+   before extracting anything. The archive is deleted after extraction
+   to save disk. No large binary is stored in this repository.
+3. Creates the isolated Wine prefix and removes the `z:` drive mapping
+   to the Linux filesystem.
+4. Runs `./winrun doctor` and reports every check.
+
+Re-running `./setup.sh` is safe. Finished steps are skipped.
+
+Useful options:
+
+```bash
+./setup.sh --check        # report what is missing, change nothing
+./setup.sh --skip-system  # do not install system packages
+./setup.sh --system-wine  # link Wine from PATH instead of downloading
+./winrun setup            # same setup through the main entry point
+```
+
+Disk need is about 1 GB free for Wine and the prefix. The pinned Wine
+build is x86_64 with glibc 2.27 or newer. On other architectures,
+install Wine from the distribution and use `--system-wine`.
+
+See [docs/SETUP.md](docs/SETUP.md) for the full setup contract.
 
 ## Usage
 
@@ -123,7 +141,8 @@ WINAPP_RESOLUTION=1024x600 WINAPP_THREADS=1 ./winrun run /path/to/App.exe
 ## Architecture
 
 ```text
-winrun                  doctor, run, services, capture, stop
+setup.sh, setup.py      one-command setup, pinned Wine download
+winrun                  setup, doctor, run, services, capture, stop
 config/                 display and runtime configuration
 harness/                scenario harness, FFmpeg backend, probes
 services/               proxy bridge and XEmbed tray host
@@ -140,6 +159,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the service layout.
 
 ## Documentation
 
+- [Setup](docs/SETUP.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Capture, GPU, and audio](docs/CAPTURE.md)
 - [Evidence](docs/EVIDENCE.md)

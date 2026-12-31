@@ -10,3 +10,5 @@ reports/
 __pycache__/
 *.o
 .env
+.setup-cache/
+*.tar.xz
