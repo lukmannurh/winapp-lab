@@ -58,6 +58,7 @@ and this lab does not claim them.
 - [Features](#features)
 - [Installation](#installation)
 - [Usage](#usage)
+- [Tested apps](#tested-apps)
 - [Architecture](#architecture)
 - [Documentation](#documentation)
 - [Notes](#notes)
@@ -159,6 +160,23 @@ For a small machine, lower the display size and keep one rendering thread:
 ```bash
 WINAPP_RESOLUTION=1024x600 WINAPP_THREADS=1 ./winrun run /path/to/App.exe
 ```
+
+## Tested apps
+
+Real Windows desktop apps run in the lab on 1 January 2027, one at a time
+on the virtual display. Five scenarios, five passed.
+
+| App | Version | Test | Result |
+| --- | --- | --- | --- |
+| Luke Capture | 2.0.0-rc.15 | `--version`, then `--self-check`: PNG, JPG, and WebP round-trips, monitor detection, complete ID/EN text | Pass |
+| Notepad++ | 8.9.9.1 portable x64 | GUI opened a text file, content visible in a display screenshot | Pass |
+| SumatraPDF | 3.5.2 64-bit portable | GUI opened a one-page PDF, page 1 of 1 visible in a display screenshot | Pass |
+| PuTTY Plink | 0.85 64-bit | `plink -V` printed the release and build platform | Pass |
+
+Apps came from their official release pages. The 32-bit 7-Zip standalone
+`7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
+prefix or a 64-bit build. A pass proves the app runs in Wine on the virtual
+display. It does not prove real Windows or physical hardware.
 
 ## Architecture
 
