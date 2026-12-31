@@ -20,6 +20,7 @@ pipewire-pulse, xdotool, and Mesa lavapipe for software Vulkan.
 ./winrun run /path/to/App.exe
 ./winrun services audio
 ./winrun services display --dual
+./winrun capture out.mp4 3
 ./winrun stop
 ```
 

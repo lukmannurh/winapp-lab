@@ -6,6 +6,9 @@ Commands:
   winrun run <exe> [args]  run a Windows app in the test prefix
   winrun services audio    start PipeWire virtual speaker and microphone
   winrun services display  start Xvfb, or Xorg dummy dual display with --dual
+  winrun capture <out.mp4> [seconds]
+                           record the virtual display from the Linux side
+                           with FFmpeg x11grab (fallback, not DXGI or WGC)
   winrun stop              stop the Wine server for this prefix
 
 Wine is not Windows. Results prove Wine and substitute services only.
@@ -24,12 +27,7 @@ def base_env():
     env = dict(os.environ)
     env.update(WINEPREFIX=PREFIX, WINEARCH='win64', DISPLAY=DISPLAY,
                WINEDLLOVERRIDES=CFG['dll_overrides'], WINEDEBUG='-all',
-               LIBGL_ALWAYS_SOFTWARE='1', XDG_RUNTIME_DIR=XDG,
-               LP_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
-               OMP_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
-               OPENBLAS_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
-               MKL_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
-               MALLOC_ARENA_MAX='2', GALLIUM_DRIVER='llvmpipe')
+               LIBGL_ALWAYS_SOFTWARE='1', XDG_RUNTIME_DIR=XDG)
     if os.path.exists(CFG['vulkan_icd']):
         env['VK_ICD_FILENAMES'] = CFG['vulkan_icd']
     for k in list(env):
@@ -56,9 +54,8 @@ def ensure_display(dual=False):
                        'xrandr --output DUMMY1 --mode 1366x768_60 --right-of DUMMY0',
                        shell=True, env=env, capture_output=True)
         return p
-    res = os.environ.get('WINAPP_RESOLUTION','')
-    w, h = (res.split('x') if 'x' in res else CFG['resolution'])
-    p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'],
+    w, h = CFG['resolution']
+    p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24'],
                          env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(2)
     return p
@@ -117,13 +114,9 @@ def toast_forward(args):
 def run_app(exe, args, is_app=False):
     if is_app and not validate_delay(args):
         return 2
-    cli_only = any(a in args for a in ('--version','--help','-h'))
-    need_audio = any(a.startswith(('--record','--self-check','--encode')) or a=='--audio' for a in args)
-    if not cli_only:
-        ensure_display(dual='--dual' in args)
-    args = [a for a in args if a not in ('--dual','--audio')]
-    if need_audio:
-        ensure_audio()
+    ensure_display(dual='--dual' in args)
+    args = [a for a in args if a != '--dual']
+    ensure_audio()
     if '--check-update' in args:
         ensure_proxy()
     if is_app:
@@ -167,6 +160,31 @@ def main(argv):
         if rest and rest[0] == 'display':
             ensure_display(dual='--dual' in rest); print('display ready on', DISPLAY); return 0
         print('winrun services audio|display [--dual]', file=sys.stderr); return 2
+    if cmd == 'capture':
+        if not rest:
+            print('winrun capture <out.mp4> [seconds]', file=sys.stderr); return 2
+        seconds = rest[1] if len(rest) > 1 else '3'
+        if not seconds.isdigit() or not 1 <= int(seconds) <= 60:
+            print('winrun capture: seconds must be 1 to 60', file=sys.stderr); return 2
+        ensure_display()
+        w, h = CFG['resolution']
+        env = base_env()
+        info = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=env,
+                              capture_output=True, text=True).stdout
+        for line in info.splitlines():
+            if 'dimensions:' in line:
+                size = line.split('dimensions:')[1].split()[0]
+                w, h = (int(v) for v in size.split('x'))
+                break
+        # Linux-side fallback capture. Low frame rate and one encoder
+        # thread keep RAM and CPU small on 1 GB machines. This records
+        # the Xvfb framebuffer; it is not DXGI or WGC proof.
+        return subprocess.run(
+            ['nice', '-n', '19', 'ffmpeg', '-hide_banner', '-loglevel', 'error',
+             '-f', 'x11grab', '-framerate', '10', '-video_size', f'{w}x{h}',
+             '-i', DISPLAY, '-t', seconds, '-c:v', 'libx264',
+             '-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p',
+             '-y', os.path.abspath(rest[0])], env=env).returncode
     if cmd == 'stop':
         subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
         print('wine server stopped'); return 0

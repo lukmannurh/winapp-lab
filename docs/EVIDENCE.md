@@ -28,3 +28,13 @@ been proven on other machines, on real Windows, or on physical hardware.
 Real microphone, speaker, GPU capture, Windows Media Foundation,
 persistent per-monitor DPI, and laptop performance need real Windows
 hardware.
+
+Alternatives checked later on 31 December 2026, five scenarios, five
+pass after one fix: FFmpeg x11grab recorded the virtual display,
+a 440 Hz tone played to the virtual speaker was recorded from the
+virtual microphone at -18.1 dB maximum volume, `winrun capture`
+recorded 20 frames at 1024x600 after reading the real display size
+from xdpyinfo instead of the config value, and an out-of-range
+duration was rejected. No Wine fork, shim, or cloud service found
+provides DXGI Desktop Duplication, Windows Graphics Capture, or a
+free Windows GPU. See docs/CAPTURE.md.
