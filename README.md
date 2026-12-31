@@ -165,7 +165,8 @@ WINAPP_RESOLUTION=1024x600 WINAPP_THREADS=1 ./winrun run /path/to/App.exe
 ## Tested apps
 
 Real Windows desktop apps run in the lab on 1 January 2027, one at a time
-on the virtual display. Five scenarios, five passed.
+on the virtual display. Small apps first, then one large app measured
+against plain Wine and the published Windows data.
 
 | App | Version | Test | Result |
 | --- | --- | --- | --- |
@@ -173,6 +174,41 @@ on the virtual display. Five scenarios, five passed.
 | Notepad++ | 8.9.9.1 portable x64 | GUI opened a text file, content visible in a display screenshot | Pass |
 | SumatraPDF | 3.5.2 64-bit portable | GUI opened a one-page PDF, page 1 of 1 visible in a display screenshot | Pass |
 | PuTTY Plink | 0.85 64-bit | `plink -V` printed the release and build platform | Pass |
+| Blender | 5.3.1 Windows x64 portable | `--version`, Cycles CPU background render 320x180, GUI on the virtual display with the OpenGL backend | Pass, see the large-app table below |
+
+### Large app: Blender 5.3.1, lab against plain Wine against Windows data
+
+One large app, measured 1 January 2027 on this shared Linux machine
+(nice 19, one render thread, machine under other load, so wall times
+include startup and load; render time inside Blender is the stable
+part). The portable zip is 425,321,584 bytes from the official
+release mirror, SHA-256 verified against the official checksum list,
+963 MB extracted. That is a hundreds-of-MB download and a near-GB
+installed app, not a toy binary.
+
+Workload: Cycles CPU background render of the default scene,
+320x180, 8 samples, 1 thread, warm runs. GUI: default scene on the
+virtual display.
+
+| Factor | Windows App Lab, measured here | Plain Wine, measured here | Real Windows, published data |
+| --- | --- | --- | --- |
+| App size on disk | Zip 406 MiB, extracted 963 MB, plus lab about 1.1 GB | Same zip and extracted size, plus Wine and prefix about 1.2 GB | Same app. Blender lists no disk minimum; the zip is the same 406 MiB |
+| RAM, background render | Peak RSS 684 to 705 MB for the process tree. `--no-display` run: 684 MB, no Xvfb at all | Peak RSS 694 to 942 MB across warm runs | Official minimum 8 GB system RAM, recommended 32 GB, [Blender requirements](https://www.blender.org/download/requirements/) |
+| RAM, GUI | Blender process about 1.18 GB RSS on the virtual display, screenshot verified | Not measured; same Wine and llvmpipe path | GPU with 2 GB VRAM minimum, 8 GB recommended, OpenGL 4.3 and Vulkan 1.3, Blender requirements |
+| CPU | Render CPU time 8.5 to 9.3 s, render itself 3.2 to 3.5 s inside Blender | Render CPU time 8.0 s, render itself 3.4 to 3.7 s | Minimum 4 cores with SSE4.2, recommended 8 cores, Blender requirements |
+| Wall time, warm render | 17.4 s with `--no-display`, 20.4 to 22.3 s with display checks, loaded machine | 17.4 to 17.7 s | Not measured here. Public reference only: Blender Open Data median CPU scores on 29 Dec 2026 were 321 samples per minute for a Ryzen 7 9800X3D across 630 runs and 602 for a Ryzen 9 9950X3D across 136 runs, Blender 4.3 benchmark scenes, [Blender Open Data](https://opendata.blender.org/about/). Different workload, not a direct race |
+| Start, `--version` | 14.9 to 17.8 s wall, 3.1 s CPU, peak RSS 526 to 529 MB | 12.1 s wall, 3.0 s CPU, peak RSS 499 MB | Not measured here |
+| GUI result | Pass with `--gpu-backend opengl` on llvmpipe. The default Vulkan backend exits silently in Wine here | Same Wine limit expected, not retested | Native GPU, Vulkan and OpenGL both supported per requirements |
+
+What the lab adds over plain Wine for a large app is small and
+measured: about 0 to 3 s wall and about 0 to 30 MB RSS in these runs,
+inside machine noise, and `--no-display` removes the display cost for
+background work. What it adds in return is the virtual display,
+audio, capture, doctor, and counted evidence. Real Windows keeps the
+hardware truth: native GPU, Vulkan, and the 8 GB RAM floor Blender
+publishes. The lab ran the same 963 MB app on a shared Linux machine
+with no GPU and about 0.7 GB peak RSS for the render, which is the
+agent use case: test the large app where the agent already is.
 
 Apps came from their official release pages. The 32-bit 7-Zip standalone
 `7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
