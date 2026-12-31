@@ -30,27 +30,20 @@ manual testing on a real Windows desktop is the right route instead.
 
 ![How Windows App Lab fits together](assets/architecture.svg)
 
-The table compares the same tested apps three ways. Windows App Lab
-does not install Windows. It runs the app on Linux through Wine and
-adds the missing test services. Plain Wine is the same base without
-those services. A real Windows PC is a separate machine used for
-manual testing.
-
-Lab and plain Wine numbers were measured on this Linux machine on
-1 January 2027. Real Windows was not measured here. Its column gives
-published app requirements where they exist, and says not measured
-where they do not. The app under test needs its own RAM and disk in
-every column. Full scenario detail is under
+The lab does not install Windows. It runs the app on Linux through
+Wine and adds the missing test services. Plain Wine is the same base
+without those services. A real Windows PC is a separate machine for
+manual testing. Lab and plain Wine numbers below were measured on
+this Linux machine on 1 January 2027. Full scenario detail is under
 [Tested apps](#tested-apps).
 
-| Tested app | Windows App Lab on Linux, measured | Plain Wine on Linux | Real Windows PC |
+![Installed size compared with plain Wine, and the five apps tested in the lab](assets/comparison.svg)
+
+|  | Windows App Lab | Plain Wine | Real Windows PC |
 | --- | --- | --- | --- |
-| Blender 5.3.1, 406 MiB zip, 963 MB extracted | Pass. Cycles CPU render 320x180: wall 17.4 s with `--no-display`, peak RSS 684 to 705 MB, render 3.2 to 3.5 s inside Blender. GUI pass with OpenGL and default Vulkan on lavapipe, about 1.18 GB RSS, screenshot verified | Render pass: wall 17.4 to 17.7 s, peak RSS 694 to 942 MB, render 3.4 to 3.7 s. Default Vulkan GUI exits silently, same Wine crash, no compat layer | Not measured here. Blender published minimum: 8 GB system RAM, GPU 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3, 4 cores with SSE4.2. Recommended: 32 GB RAM, 8 GB VRAM, 8 cores |
-| Luke Capture 2.0.0-rc.15 | Pass. `--version` warm median 7.1 s on a loaded machine, light app peak RSS 48 MB. `--self-check` pass: PNG, JPG, and WebP round-trips, monitor detection, complete ID/EN text | `--version` warm median 7.2 s, same app and machine. Difference within noise. No virtual display, audio, capture, or evidence services | Not measured here. The app runs natively, without Wine |
-| Notepad++ 8.9.9.1 portable x64 | Pass. GUI opened a text file on the virtual display, content visible in a screenshot. Wine tree about 25 MB PSS, Xvfb 35 to 51 MB PSS at 1024x600 | Not measured separately. Same Wine base, but no virtual display or screenshot service until you build them | Not measured here |
-| SumatraPDF 3.5.2 64-bit portable | Pass. GUI opened a one-page PDF on the virtual display, page 1 of 1 visible in a screenshot | Not measured separately. Same Wine base, no display service | Not measured here |
-| PuTTY Plink 0.85 64-bit | Pass. `plink -V` printed the release and build platform. CLI runs start no display and no audio | Not measured separately. Same Wine base | Not measured here |
-| Test environment itself | About 674 MB installed, or about 380 MB with `--slim` for 64-bit apps. One command setup, pinned Wine, SHA-256 check. 512 MB RAM target for light apps, not yet proven on a real 512 MB machine. One shared CPU core, no GPU | About 1.15 GB measured for untrimmed Wine and prefix. Install and configure Wine, prefix, display, audio, and patches by hand | Windows is already on that PC. Its disk and RAM use are not counted or measured here. Windows licence on that PC |
+| Setup and services | One command. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup. No test services included | Manual testing on that PC |
+| Blender 5.3.1, 963 MB extracted | Render and GUI pass, OpenGL and Vulkan, screenshot verified | Render passes. Vulkan GUI exits silently, no compat layer | Native GPU. Blender lists 8 GB RAM and 2 GB VRAM minimum |
+| Luke Capture, Notepad++, SumatraPDF, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Apps run natively |
 
 Against plain Wine, the lab advantage is disk, setup, services, and
 evidence, not raw app start speed. It uses about 674 MB against
@@ -206,23 +199,25 @@ Workload: Cycles CPU background render of the default scene,
 320x180, 8 samples, 1 thread, warm runs. GUI: default scene on the
 virtual display.
 
-The first two columns were measured here. The third column was not
-measured here. It lists Blender published requirements for running
-the app on a Windows PC. Those requirements are for Blender, not
-for installing Windows.
+Lab and plain Wine columns are measurements from this machine. The
+Windows PC column lists Blender published requirements for the app.
 
 | Factor | Windows App Lab, measured here | Plain Wine, measured here | Windows PC, Blender published requirements |
 | --- | --- | --- | --- |
 | App size on disk | Zip 406 MiB, extracted 963 MB, plus lab about 674 MB | Same zip and extracted size, plus Wine and prefix about 1.15 GB | Same app. Blender lists no disk minimum; the zip is the same 406 MiB |
 | RAM, background render | Peak RSS 684 to 705 MB for the process tree. `--no-display` run: 684 MB, no Xvfb at all | Peak RSS 694 to 942 MB across warm runs | Official minimum 8 GB system RAM, recommended 32 GB, [Blender requirements](https://www.blender.org/download/requirements/) |
-| GUI and graphics | Blender process about 1.18 GB RSS on the virtual display, screenshot verified | Not measured; same Wine and llvmpipe path | GPU with 2 GB VRAM minimum, 8 GB recommended, OpenGL 4.3 and Vulkan 1.3, Blender requirements |
+| GUI and graphics | Blender process about 1.18 GB RSS on the virtual display, screenshot verified. OpenGL and default Vulkan both pass | Default Vulkan GUI exits silently, same Wine crash, no compat layer | GPU with 2 GB VRAM minimum, 8 GB recommended, OpenGL 4.3 and Vulkan 1.3, Blender requirements |
 | CPU | Render CPU time 8.5 to 9.3 s, render itself 3.2 to 3.5 s inside Blender | Render CPU time 8.0 s, render itself 3.4 to 3.7 s | Minimum 4 cores with SSE4.2, recommended 8 cores, Blender requirements |
-| Wall time, warm render | 17.4 s with `--no-display`, 20.4 to 22.3 s with display checks, loaded machine | 17.4 to 17.7 s | Not measured here |
-| Start, `--version` | 14.9 to 17.8 s wall, 3.1 s CPU, peak RSS 526 to 529 MB | 12.1 s wall, 3.0 s CPU, peak RSS 499 MB | Not measured here |
-| GUI result | Pass with OpenGL and with the default Vulkan backend on lavapipe, screenshot verified. Vulkan needs the lab compat layer: Wine crashes in `vkGetDeviceBufferMemoryRequirementsKHR` (`VK_KHR_maintenance4`, exception `0xc0000005` in the Wine unix call, traced 1 Jan 2027), so `services/vk_compat.c` hides that one extension and Blender uses the older memory-requirements path. Layer is 16,216 bytes compiled, auto-enabled for `blender.exe`, opt in elsewhere with `WINAPP_VULKAN_COMPAT=1` | Default Vulkan GUI exits silently in plain Wine here, same crash, no compat layer | Native GPU, Vulkan and OpenGL both supported per requirements |
 
-For this large app, lab overhead against plain Wine was about 0 to
+Warm render wall time was 17.4 s in the lab with `--no-display`
+against 17.4 to 17.7 s in plain Wine. Lab overhead was about 0 to
 3 s wall time and about 0 to 30 MB RSS, inside machine noise.
+Vulkan needs the lab compat layer: Wine crashes in
+`vkGetDeviceBufferMemoryRequirementsKHR` (`VK_KHR_maintenance4`),
+so `services/vk_compat.c` hides that one extension and Blender
+uses the older memory-requirements path. The layer is 16,216 bytes
+compiled, auto-enabled for `blender.exe`, opt in elsewhere with
+`WINAPP_VULKAN_COMPAT=1`.
 `--no-display` removes the display cost for background work. The lab
 adds the virtual display, audio, capture, doctor, and counted
 evidence. It ran the 963 MB app on a shared Linux machine with no
