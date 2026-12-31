@@ -1,93 +1,169 @@
-# Windows App Lab
+<div align="center">
+  <h1>Windows App Lab</h1>
+  <p><strong>Test Windows desktop applications on Linux with Wine.</strong></p>
+  <p>One entry point, virtual services, local Wine patches, and counted evidence for Muse and other agents.</p>
+  <p>
+    <a href="https://github.com/lukmannurh/winapp-lab"><img src="https://img.shields.io/badge/platform-Linux-333333?style=flat-square" alt="Platform: Linux"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20and%20LGPL--2.1--or--later-333333?style=flat-square" alt="License: MIT and LGPL-2.1 or later"></a>
+  </p>
+  <p>
+    <a href="#why-windows-app-lab">Why</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="#usage">Usage</a> ·
+    <a href="#documentation">Documentation</a> ·
+    <a href="#contributing">Contributing</a>
+  </p>
+</div>
 
-A small lab for testing Windows desktop applications on Linux with Wine.
-Built for Muse and other agents that need counted, honest test evidence
-instead of a single smoke run.
+## Why Windows App Lab
 
-One entry point runs the app. Substitute services cover the parts a
-headless Linux machine does not have: a virtual display, a second dummy
-monitor, a virtual speaker and microphone, software Vulkan, and local
-Wine patches for Media Foundation encoding, WinHttp proxy handling, and
-tray balloon text.
+A headless Linux machine has no Windows desktop, sound card, or GPU. Windows App Lab supplies the missing test services around Wine: a virtual display, an optional second monitor, a virtual speaker and microphone, software Vulkan, a local proxy bridge, and small Wine patches.
 
-## Quick start
+The goal is repeatable evidence. Count every scenario. Record pass, fail, and untestable results with a reason. Keep Wine results separate from real Windows results.
 
-Requirements: Linux, Python 3, Wine, Xvfb, FFmpeg, PipeWire with
-pipewire-pulse, xdotool, and Mesa lavapipe for software Vulkan.
+| Need | Windows App Lab | Real Windows |
+| --- | --- | --- |
+| App startup and CLI flows | Yes, in Wine | Yes |
+| GUI on a virtual display | Yes | Yes |
+| Virtual speaker and microphone | Yes, through PipeWire | Hardware dependent |
+| Software Vulkan | Yes, through lavapipe | Hardware dependent |
+| DXGI Desktop Duplication | No | Yes |
+| Windows Graphics Capture | No | Yes |
+| Real GPU, microphone, and speaker | No | Yes |
+
+## Table of contents
+
+- [Features](#features)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Architecture](#architecture)
+- [Documentation](#documentation)
+- [Notes](#notes)
+- [Contributing](#contributing)
+- [Acknowledgements](#acknowledgements)
+- [License](#license)
+
+## Features
+
+- **One entry point:** `winrun` checks the host, starts services, runs an app, records the virtual display, and stops Wine.
+- **Virtual display:** Xvfb for one display, Xorg dummy outputs for two monitors.
+- **Virtual audio:** PipeWire provides `war_speaker` and `war_mic`. Audio played to the speaker can be recorded from the microphone.
+- **Software graphics:** Mesa lavapipe provides a CPU Vulkan device. WineD3D can use llvmpipe for Direct3D rendering.
+- **Display capture fallback:** FFmpeg `x11grab` records what the app drew on the virtual display.
+- **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
+- **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default.
+- **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
+
+## Installation
+
+Requirements:
+
+- Linux
+- Python 3
+- Wine
+- Xvfb
+- FFmpeg and ffprobe
+- PipeWire, WirePlumber, and pipewire-pulse
+- xdotool
+- Mesa lavapipe for software Vulkan
+
+Clone the repository:
+
+```bash
+git clone https://github.com/lukmannurh/winapp-lab.git
+cd winapp-lab
+./winrun doctor
+```
+
+No portable Wine build is included. Install Wine from your distribution, or place a verified portable build at `runtime/wine/bin/wine`. `harness/setup_wine.py` extracts a portable Wine archive only after its SHA-256 matches a known or supplied value.
+
+## Usage
+
+Check the host and required tools:
 
 ```bash
 ./winrun doctor
+```
+
+Run a Windows application:
+
+```bash
 ./winrun run /path/to/App.exe
+```
+
+Start services only when a test needs them:
+
+```bash
 ./winrun services audio
+./winrun services display
 ./winrun services display --dual
+```
+
+Record the virtual display:
+
+```bash
 ./winrun capture out.mp4 3
+```
+
+Stop the Wine server for the test prefix:
+
+```bash
 ./winrun stop
 ```
 
-No portable Wine build is included. Install Wine from your distribution,
-or place a verified portable build at `runtime/wine/bin/wine`.
-`harness/setup_wine.py` extracts a portable Wine archive only after its
-SHA-256 matches a known or supplied value.
+For a small machine, lower the display size and keep one rendering thread:
+
+```bash
+WINAPP_RESOLUTION=1024x600 WINAPP_THREADS=1 ./winrun run /path/to/App.exe
+```
 
 ## Architecture
 
 ```text
-winrun                  single entry point: doctor, run, services, stop
+winrun                  doctor, run, services, capture, stop
 config/                 display and runtime configuration
-harness/                counted scenario harness, FFmpeg backend, probes
+harness/                scenario harness, FFmpeg backend, probes
 services/               proxy bridge and XEmbed tray host
-patches/                local Wine patches, built from Wine source
-  mfreadwrite-patch/    sink writer finalize, AAC encoder, FFmpeg mux
-  winhttp-patch/        AUTOMATIC_PROXY handling for WinHttpOpen
-  explorer-patch/       tray balloon timing and text rendering
-docs/                   architecture notes and evidence limits
-runtime/  prefix/       local Wine build and test prefix, not in git
+patches/                local Wine patches
+  mfreadwrite-patch/    sink writer, AAC encoder, FFmpeg mux
+  winhttp-patch/        AUTOMATIC_PROXY handling
+  explorer-patch/       tray balloon timing and text
+docs/                   architecture, capture, evidence, low-resource notes
+runtime/  prefix/       local Wine build and prefix, not in git
 apps/     reports/      local test apps and results, not in git
 ```
 
-Each app gets its own Wine prefix. Do not share a prefix between apps.
-Do not map personal folders into a prefix. Copy test files in explicitly.
+Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the service layout.
 
-## What it proves, and what it does not
+## Documentation
 
-Wine is not Windows. A pass here proves behaviour in Wine and in the
-substitute services. It does not prove real Windows.
+- [Architecture](docs/ARCHITECTURE.md)
+- [Capture, GPU, and audio](docs/CAPTURE.md)
+- [Evidence](docs/EVIDENCE.md)
+- [Low-resource profile](docs/LOW-RESOURCE.md)
+- [Wine patches](patches/README.md)
 
-Proven in this lab: app startup, CLI and GUI flows, screenshots, virtual
-display and dual dummy monitors, per-session monitor DPI values, virtual
-speaker and microphone through PipeWire, software Vulkan through
-lavapipe, H.264 plus AAC encode through the patched sink writer with an
-FFmpeg mux, WinHttp through a local proxy bridge, and tray balloon text
-through the patched explorer.
+## Notes
 
-Not proven here: a real microphone or speaker, real GPU capture through
-Windows Graphics Capture or DXGI Desktop Duplication, the Windows Media
-Foundation mux, persistent per-monitor DPI, and performance on a real
-laptop. Those need real Windows hardware. A machine without `/dev/snd`,
-`/dev/dri`, or `/dev/kvm` cannot create that proof from inside, and no
-tool in this repository claims otherwise.
+Wine is not Windows. A pass here proves behaviour in Wine and in the substitute services. It does not prove real Windows.
 
-Count every scenario. Report pass, fail, and untestable with a reason.
-Separate four evidence classes: proven in Wine, proven with a substitute
-backend, inferred from code, and needs real Windows.
+This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
-## Security
+Real microphone and speaker tests, real GPU capture, DXGI Desktop Duplication, Windows Graphics Capture, the Windows Media Foundation mux, persistent per-monitor DPI, and laptop performance need real Windows hardware.
 
-Wine is not a full sandbox. Do not run untrusted binaries. Never take
-Microsoft DLLs from random DLL sites. The patches in `patches/` are built
-locally from Wine source with MinGW. The proxy bridge reads upstream
-proxy credentials from environment variables and never prints them.
-Nothing in this repository contains credentials or personal data.
+Wine is not a full sandbox. Do not run untrusted binaries. Do not download Microsoft DLLs from random DLL sites. Copy test files into the prefix explicitly.
+
+## Contributing
+
+Keep changes small and focused. State the app, command, host, scenario count, pass count, fail count, and untestable count. Separate Wine evidence, substitute-service evidence, code inference, and real Windows evidence.
+
+Do not add a service, framework, or abstraction without a measured need. Keep the default profile light on RAM, CPU, and disk.
+
+## Acknowledgements
+
+Windows App Lab builds on Wine, Mesa, PipeWire, FFmpeg, and Xorg. The documentation structure was adapted for this project from the public repository layout of [grapedjuice/aeri](https://github.com/grapedjuice/aeri). No Aeri text or assets are included.
 
 ## License
 
-Original scripts and documentation are MIT licensed. The Wine-derived
-sources under `patches/` stay under the GNU Lesser General Public
-License version 2.1 or later, the same license as Wine. See `LICENSE`.
-
-## Test scope
-
-This lab has only been tried on Muse, on one Linux machine. It has not
-been proven on other machines, on real Windows, or on physical hardware.
-Treat every result here as evidence from that one machine until you run
-the same checks on your own machine and on real Windows hardware.
+Original scripts and documentation are MIT licensed. Wine-derived sources under `patches/` remain under the GNU Lesser General Public License version 2.1 or later. See [LICENSE](LICENSE).

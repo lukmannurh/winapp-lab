@@ -1,20 +1,33 @@
-# Wine patches
+<div align="center">
+  <h1>Wine Patches</h1>
+  <p><strong>Small local patches built from Wine source.</strong></p>
+  <p><a href="../README.md">Windows App Lab</a> · <a href="../docs/ARCHITECTURE.md">Architecture</a> · <a href="../docs/EVIDENCE.md">Evidence</a></p>
+</div>
 
-Local patches built from Wine 12.0-rc2 source with MinGW. Each folder
-holds the changed sources and its build script.
+## Patches
 
-- `mfreadwrite-patch/` sink writer finalize, a local AAC encoder, and an
-  FFmpeg mux at finalize. Proves the app encoder path with a substitute
-  mux. It does not prove the Windows Media Foundation mux.
-- `winhttp-patch/` WinHttpOpen treats AUTOMATIC_PROXY like
-  DEFAULT_PROXY, so the configured proxy is actually used.
-- `explorer-patch/` tray balloon shows without the two second delay and
-  survives icon deletion, so balloon text renders.
+The patches were built from Wine 12.0-rc2 source with MinGW. Each folder holds the changed sources and its build script.
 
-These sources are derived from Wine and stay under LGPL-2.1 or later.
+| Folder | Purpose |
+| --- | --- |
+| `mfreadwrite-patch/` | Sink writer finalize, local AAC encoder, FFmpeg mux |
+| `winhttp-patch/` | `AUTOMATIC_PROXY` handling in `WinHttpOpen` |
+| `explorer-patch/` | Tray balloon timing and text rendering |
 
-## Evidence limits
+The Media Foundation patch proves the app encoder path with a substitute mux. It does not prove the Windows Media Foundation mux.
 
-These patches have only been tried on Muse, on one Linux machine. They
-have not been proven on other machines, on real Windows, or on physical
-hardware. Build and test them on your own machine before relying on them.
+## Build notes
+
+Build each patch from the matching Wine source version. Keep the change limited to the folder that owns it. Test the patched DLL or executable in the lab prefix before use.
+
+Do not copy Microsoft DLLs from random DLL sites.
+
+## Scope
+
+This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
+
+Build and test the patches on your own machine before relying on them.
+
+## License
+
+These sources are derived from Wine and remain under the GNU Lesser General Public License version 2.1 or later. See [../LICENSE](../LICENSE).

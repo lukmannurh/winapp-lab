@@ -1,40 +1,54 @@
-# Evidence
+<div align="center">
+  <h1>Evidence</h1>
+  <p><strong>Counted results from one Linux machine.</strong></p>
+  <p><a href="../README.md">Windows App Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
+</div>
 
-Measured 31 December 2026 on Muse, one Linux machine, 1.5 shared CPU,
-8 GB RAM, no `/dev/snd`, `/dev/dri`, `/dev/kvm`, or `/dev/vfio`.
+## Test machine
 
-Counted scenarios: 16. Pass 9, fail 4, untestable 3.
+Measured 31 December 2026 in Muse on one Linux machine with 1.5 shared CPU and 8 GB RAM. The machine had no `/dev/snd`, `/dev/dri`, `/dev/kvm`, or `/dev/vfio`.
 
-Pass: package doctor 12 of 12, lavapipe software Vulkan, virtual speaker
-and microphone registration, virtual audio tone loopback with WirePlumber
-under a D-Bus session, Media Foundation MPEG4 sink creation, and four
-app scenarios: version, self-check, list monitors, and H.264 plus AAC
-encode with 90 frames and no drops.
+This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
-Fail: gfxstream and virtio Vulkan ICDs find no GPU, DXGI
-`DuplicateOutput` returns `E_NOTIMPL` in Wine, and Windows Graphics
-Capture activation returns class not registered in Wine.
+## Counted scenarios
 
-Untestable here: QEMU is not installed and the CPU exposes no vmx or svm,
-ALSA loopback modules are absent, and there is no sound card, GPU, or
-KVM device. QEMU TCG without KVM, Venus, gfxstream, DXVK, and VKD3D do
-not create native capture proof on this machine. DXVK and VKD3D translate
-rendering, not capture.
+| Batch | Scenarios | Pass | Fail | Untestable |
+| --- | ---: | ---: | ---: | ---: |
+| Service and capture alternatives | 16 | 9 | 4 | 3 |
+| Capture and audio follow-up | 5 | 5 | 0 | 0 |
+| Low-resource profile | 6 | 5 | 1 | 0 |
 
-## Evidence limits
+## Passing evidence
 
-This lab has only been tried on Muse, on one Linux machine. It has not
-been proven on other machines, on real Windows, or on physical hardware.
-Real microphone, speaker, GPU capture, Windows Media Foundation,
-persistent per-monitor DPI, and laptop performance need real Windows
-hardware.
+- Package doctor: 12 of 12 checks passed.
+- Mesa lavapipe exposed a software Vulkan device.
+- PipeWire registered a virtual speaker and microphone.
+- A 440 Hz tone played to the virtual speaker was recorded from the virtual microphone.
+- A Media Foundation MPEG4 sink was created with two streams.
+- Four app scenarios passed: version, self-check, list monitors, and H.264 plus AAC encode with 90 frames and no drops.
+- FFmpeg `x11grab` recorded the virtual display.
+- `winrun capture` recorded 20 frames at 1024x600.
+- An out-of-range capture duration was rejected.
 
-Alternatives checked later on 31 December 2026, five scenarios, five
-pass after one fix: FFmpeg x11grab recorded the virtual display,
-a 440 Hz tone played to the virtual speaker was recorded from the
-virtual microphone at -18.1 dB maximum volume, `winrun capture`
-recorded 20 frames at 1024x600 after reading the real display size
-from xdpyinfo instead of the config value, and an out-of-range
-duration was rejected. No Wine fork, shim, or cloud service found
-provides DXGI Desktop Duplication, Windows Graphics Capture, or a
-free Windows GPU. See docs/CAPTURE.md.
+## Failing evidence
+
+- gfxstream and virtio Vulkan ICDs found no GPU.
+- DXGI `DuplicateOutput` returned `E_NOTIMPL` in Wine.
+- Windows Graphics Capture activation returned class not registered in Wine.
+
+## Untestable on this machine
+
+- QEMU hardware virtualisation. QEMU was not installed and the CPU exposed no vmx or svm flag.
+- ALSA loopback. The required modules were absent.
+- Real sound, GPU, and KVM devices. The device nodes were absent.
+
+QEMU TCG without KVM, Venus, gfxstream, DXVK, and VKD3D do not create native Windows capture proof on this machine. DXVK and VKD3D translate rendering, not capture.
+
+## Evidence classes
+
+Keep these classes separate in every report:
+
+1. Proven in Wine.
+2. Proven with a substitute service.
+3. Inferred from code.
+4. Needs real Windows hardware.
