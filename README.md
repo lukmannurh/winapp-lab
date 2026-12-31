@@ -1,4 +1,5 @@
 <div align="center">
+  <img src="assets/logo.svg" alt="Windows App Lab logo" width="96" height="96">
   <h1>Windows App Lab</h1>
   <p><strong>Test Windows desktop applications on Linux with Wine.</strong></p>
   <p>One entry point, virtual services, local Wine patches, and counted evidence for Muse and other agents.</p>
