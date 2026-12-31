@@ -10,6 +10,8 @@ Measured 31 December 2026 in Muse on one Linux machine with 1.5 shared CPU and 8
 
 This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
+Context: measured figures are the test environment and the app workload named in each row. Published Windows figures elsewhere in this repository are either the Windows 11 operating-system minimum or an app's published minimum, and each table says which.
+
 ## Counted scenarios
 
 | Batch | Scenarios | Pass | Fail | Untestable |

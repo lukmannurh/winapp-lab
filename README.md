@@ -24,28 +24,38 @@ display, no sound card, and no GPU. That machine cannot start a
 Windows app, click its GUI, hear it, record it, or prove what it did.
 Windows App Lab supplies those missing test services around Wine, so
 the agent can run the app and collect evidence on the machine it
-already has.
+already has. That is the whole point: test a desktop app on an agent
+machine, a VPS, or a Linux server. If a test needs real hardware,
+manual testing on a real Windows desktop is the right route instead.
+
+![How Windows App Lab fits together](assets/architecture.svg)
+
+Read the table with its contexts. The lab and plain Wine columns are
+the test environment on Linux: measured here, or a stated target. The
+Windows 11 column is the minimum specification to install the
+operating system itself, from Microsoft. It is not an app
+requirement. The app under test needs its own RAM and disk on top in
+every column.
 
 | Factor | Windows App Lab | Plain Wine | Real Windows 11 |
 | --- | --- | --- | --- |
-| Minimum RAM | 512 MB target for light apps, not yet proven on a real 512 MB machine. Measured 1 Jan 2027: light app peak RSS 48 MB, Wine process tree about 25 MB PSS, Xvfb 35 to 51 MB PSS, audio only when requested, CLI and `--no-display` runs start no display at all | Same Wine tree, but display, audio, and graphics setup is manual and services stay running once started | 4 GB minimum, [Microsoft specification](https://www.microsoft.com/windows/windows-11-specifications) |
-| Disk | About 674 MB installed. Setup skips Wine C headers, man pages, and static libraries (about 172 MB), then hardlinks the 754 prefix DLL copies to the identical runtime files, saving another 305 MB. `--slim` (64-bit apps only) drops the 32-bit DLL set for about 380 MB total. Keep 768 MB free, 512 MB with `--slim` | Wine and prefix only, about 1.15 GB measured untrimmed with both DLL copies kept, no services or evidence tools | 64 GB or larger storage device, Microsoft specification |
+| RAM floor of the test environment | 512 MB target for light apps, not yet proven on a real 512 MB machine. Measured 1 Jan 2027: light app peak RSS 48 MB, Wine process tree about 25 MB PSS, Xvfb 35 to 51 MB PSS, audio only when requested, CLI and `--no-display` runs start no display at all | Same Wine tree, but display, audio, and graphics setup is manual and services stay running once started | 4 GB minimum to install Windows 11 itself, [Microsoft specification](https://www.microsoft.com/windows/windows-11-specifications) |
+| Disk for the test environment | About 674 MB installed. Setup skips Wine C headers, man pages, and static libraries (about 172 MB), then hardlinks the 754 prefix DLL copies to the identical runtime files, saving another 305 MB. `--slim` (64-bit apps only) drops the 32-bit DLL set for about 380 MB total. Keep 768 MB free, 512 MB with `--slim` | Wine and prefix only, about 1.15 GB measured untrimmed with both DLL copies kept, no services or evidence tools | 64 GB or larger storage device to install Windows 11 itself, Microsoft specification |
 | CPU and GPU | One shared CPU core is enough, no GPU. Measured CPU time 0.6 to 0.7 s per app start. Software Vulkan and llvmpipe on CPU, one thread by default | Same CPU rendering, configured by hand | 1 GHz or faster, 2 or more cores, TPM 2.0, Secure Boot, DirectX 12 graphics, Microsoft specification |
 | Setup | One command, `./setup.sh`, pinned Wine, SHA-256 check, rerun safe | Install Wine, prefix, display, audio, and patches by hand | Install Windows, drivers, updates, and a licence on a second machine or partition |
-| App start, measured here | Luke Capture `--version` warm median matches plain Wine within noise in the 1 Jan 2027 remeasure, 7.1 s against 7.2 s on a loaded machine. Cold virtual display starts in about 0.12 s, polled, not a fixed 2 s sleep | Same app: cold 3.6 s, warm median 0.6 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
+| App start, measured here | Luke Capture `--version` warm median matches plain Wine within noise in the 1 Jan 2027 remeasure, 7.1 s against 7.2 s on a loaded machine. Cold virtual display starts in about 0.12 s, polled, not a fixed 2 s sleep | Same app, same loaded machine, same remeasure: warm median 7.2 s, raw Wine, nothing checked | Not measured here. Native start, no translation layer |
 | Display, speaker, microphone | Virtual display, second monitor, PipeWire speaker and microphone with measured loopback | None until you build them | Real display, speaker, and microphone |
 | Screen capture | `./winrun capture` records the virtual display. `./winrun vcapture` gives frames, present times, and dirty rectangles, the test data Desktop Duplication and Graphics Capture give on Windows | GDI `BitBlt` inside the app only. GPU content can be black | DXGI Desktop Duplication and Windows Graphics Capture on the GPU |
 | Repeatable evidence | `doctor`, `probe`, counted pass, fail, and untestable scenarios, isolated prefix, reset by deleting the prefix | No checks, setup drifts between runs | Manual testing, or a separate automation stack |
 | Cost and licence | Free. MIT and LGPL-2.1-or-later. No Windows licence | Free, LGPL | Windows licence required |
-| Hardware proof | No. DXGI, Graphics Capture, real GPU, microphone, and speaker still need real Windows | No | Yes. This is the reference |
 
 The lab wins where an agent works: small spec, one-command setup, no
 second machine, no licence, virtual services, and counted evidence on
 the Linux machine it already has. Plain Wine and the lab start a warm app in the same time within
-noise here. The lab launcher replaces itself with Wine, so it holds
+noise here, and the lab uses far less disk (about 674 MB against
+about 1.15 GB) because setup trims and hardlinks what plain Wine
+keeps twice. The lab launcher replaces itself with Wine, so it holds
 no RAM while the app runs.
-Real Windows wins on hardware truth. Use the lab to test every day,
-and real Windows to prove the hardware paths.
 
 The goal is repeatable evidence, not a Windows replacement. Count
 every scenario. Record pass, fail, and untestable results with a
@@ -168,6 +178,10 @@ Real Windows desktop apps run in the lab on 1 January 2027, one at a time
 on the virtual display. Small apps first, then one large app measured
 against plain Wine and the published Windows data.
 
+![Blender 5.3.1 GUI running in the lab on the virtual display](assets/blender-gui.webp)
+
+Blender 5.3.1 GUI in the lab, captured from the virtual display.
+
 | App | Version | Test | Result |
 | --- | --- | --- | --- |
 | Luke Capture | 2.0.0-rc.15 | `--version`, then `--self-check`: PNG, JPG, and WebP round-trips, monitor detection, complete ID/EN text | Pass |
@@ -190,7 +204,7 @@ Workload: Cycles CPU background render of the default scene,
 320x180, 8 samples, 1 thread, warm runs. GUI: default scene on the
 virtual display.
 
-| Factor | Windows App Lab, measured here | Plain Wine, measured here | Real Windows, published data |
+| Factor | Windows App Lab, measured here | Plain Wine, measured here | Real Windows, published app requirements |
 | --- | --- | --- | --- |
 | App size on disk | Zip 406 MiB, extracted 963 MB, plus lab about 674 MB | Same zip and extracted size, plus Wine and prefix about 1.15 GB | Same app. Blender lists no disk minimum; the zip is the same 406 MiB |
 | RAM, background render | Peak RSS 684 to 705 MB for the process tree. `--no-display` run: 684 MB, no Xvfb at all | Peak RSS 694 to 942 MB across warm runs | Official minimum 8 GB system RAM, recommended 32 GB, [Blender requirements](https://www.blender.org/download/requirements/) |
@@ -204,9 +218,9 @@ What the lab adds over plain Wine for a large app is small and
 measured: about 0 to 3 s wall and about 0 to 30 MB RSS in these runs,
 inside machine noise, and `--no-display` removes the display cost for
 background work. What it adds in return is the virtual display,
-audio, capture, doctor, and counted evidence. Real Windows keeps the
-hardware truth: native GPU, Vulkan, and the 8 GB RAM floor Blender
-publishes. The lab ran the same 963 MB app on a shared Linux machine
+audio, capture, doctor, and counted evidence. The 8 GB in the Windows
+column is Blender's published minimum system RAM for the app, not a
+measurement of this workload. The lab ran the same 963 MB app on a shared Linux machine
 with no GPU and about 0.7 GB peak RSS for the render, which is the
 agent use case: test the large app where the agent already is.
 
