@@ -19,19 +19,28 @@
 
 ## Why Windows App Lab
 
-A headless Linux machine has no Windows desktop, sound card, or GPU. Windows App Lab supplies the missing test services around Wine: a virtual display, an optional second monitor, a virtual speaker and microphone, software Vulkan, a local proxy bridge, and small Wine patches.
+This lab is for an agent on a Linux machine with no Windows, no
+display, no sound card, and no GPU. That machine cannot start a
+Windows app, click its GUI, hear it, record it, or prove what it did.
+Windows App Lab supplies those missing test services around Wine, so
+the agent can run the app and collect evidence on the machine it
+already has.
 
-The goal is repeatable evidence. Count every scenario. Record pass, fail, and untestable results with a reason. Keep Wine results separate from real Windows results.
-
-| Need | Windows App Lab | Real Windows |
+| Agent task on Linux, no Windows | Without this lab | With Windows App Lab |
 | --- | --- | --- |
-| App startup and CLI flows | Yes, in Wine | Yes |
-| GUI on a virtual display | Yes | Yes |
-| Virtual speaker and microphone | Yes, through PipeWire | Hardware dependent |
-| Software Vulkan | Yes, through lavapipe | Hardware dependent |
-| DXGI Desktop Duplication | No | Yes |
-| Windows Graphics Capture | No | Yes |
-| Real GPU, microphone, and speaker | No | Yes |
+| Install the test runtime | Manual Wine, display, audio, and graphics setup | One command, `./setup.sh`, pinned Wine with SHA-256 check, rerun safe |
+| Start a Windows app and CLI flows | No Windows desktop to run them on | `./winrun run App.exe` in an isolated prefix |
+| See and record the GUI | Headless, nothing to capture | Virtual display, optional second monitor, `./winrun capture` records what the app drew |
+| Test speaker and microphone paths | No sound card | PipeWire virtual speaker and microphone, loopback measured |
+| Run graphics code with no GPU | No GPU device | Software Vulkan through lavapipe and llvmpipe on CPU, one thread by default |
+| Repeat a test the same way | Hand-built setup drifts between runs | Lazy services, low-resource defaults, `doctor` checks, counted pass, fail, and untestable scenarios |
+
+The goal is repeatable evidence, not a Windows replacement. Count
+every scenario. Record pass, fail, and untestable results with a
+reason. Keep Wine results separate from real Windows results: DXGI
+Desktop Duplication, Windows Graphics Capture, and real GPU,
+microphone, and speaker behaviour still need real Windows hardware,
+and this lab does not claim them.
 
 ## Table of contents
 
