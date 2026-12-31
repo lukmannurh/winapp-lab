@@ -16,7 +16,31 @@ In this lab, `DuplicateOutput` returns `E_NOTIMPL`. Graphics Capture activation 
 
 DXVK and vkd3d-proton translate Direct3D rendering to Vulkan. They do not create desktop capture. A GPU alone does not create the Windows desktop compositor that both APIs read from.
 
-A shim could feed the Xvfb framebuffer into those interfaces. It would need D3D11 texture interop, frame synchronisation, resize handling, cursor handling, and multi-monitor support. That is a large compatibility project. It is not included.
+A shim inside Wine could feed the Xvfb framebuffer into those
+interfaces. It would need D3D11 texture interop, frame
+synchronisation, resize handling, cursor handling, and multi-monitor
+support. That is a large compatibility project. It is not included.
+
+## Virtual duplication capture
+
+`winrun vcapture` is the virtual alternative built for this lab. It
+reads the Xvfb framebuffer with FFmpeg `x11grab`, one thread, one
+frame held at a time, and writes one JSON line per frame: frame
+number, present time in milliseconds, item width and height, dirty
+rectangles against the previous frame, and accumulated frame count.
+That is the test data Desktop Duplication frame info and a
+Graphics Capture item give a test on Windows, supplied from the
+Linux side instead.
+
+Measured 1 January 2027 on the Muse machine, 1024x600 at 10 fps:
+30 frames in 3.56 s, 3 changed frames. A 300x200 window changing
+colour produced dirty rectangle `[100, 80, 300, 200]`, exactly the
+window. Moving the window produced the correct bounding box.
+Synthetic dirty-rectangle checks also passed.
+
+This proves what the app drew on the virtual display and when it
+changed. It does not prove DXGI, Graphics Capture, GPU texture
+sharing, cursor composition, or real monitor behaviour.
 
 ## Capture fallback
 
