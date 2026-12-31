@@ -1,0 +1,1 @@
+{"display":":99","dll_overrides":"mfreadwrite=n;winhttp=n;mscoree,mshtml=","prefix":"prefix","proxy_bridge":"services/proxy_bridge.py","proxy_local":"http://127.0.0.1:18080","resolution":[1366,768],"vulkan_icd":"/usr/share/vulkan/icd.d/lvp_icd.json","wine":"runtime/wine/bin/wine","wineserver":"runtime/wine/bin/wineserver","apps":{}}

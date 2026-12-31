@@ -1,0 +1,87 @@
+--- ../balloon-src/programs/explorer/systray.c	2026-12-30 23:21:56.914562285 +0000
++++ systray.c	2026-12-30 23:28:20.765890903 +0000
+@@ -121,6 +121,7 @@
+ static struct icon *balloon_icon;
+ static HWND balloon_window;
+ static POINT balloon_pos;
++static BOOL balloon_detached; /* balloon outlives its icon (local patch) */
+ 
+ #define MIN_DISPLAYED 8
+ #define ICON_BORDER  2
+@@ -128,7 +129,11 @@
+ #define BALLOON_CREATE_TIMER 1
+ #define BALLOON_SHOW_TIMER   2
+ 
+-#define BALLOON_CREATE_TIMEOUT   2000
++/* Local patch: was 2000. Short-lived toast apps (add icon, show balloon,
++ * delete icon within ~1s) never got a balloon because the icon was gone
++ * before this timer fired. Create the balloon immediately instead. */
++#define BALLOON_CREATE_TIMEOUT   0
++#define BALLOON_DETACHED_TIMER   0xB011
+ #define BALLOON_SHOW_MIN_TIMEOUT 10000
+ #define BALLOON_SHOW_MAX_TIMEOUT 30000
+ 
+@@ -236,6 +241,8 @@
+ {
+     TTTOOLINFOW ti;
+ 
++    if (balloon_window) DestroyWindow( balloon_window ); /* detached old balloon */
++    balloon_detached = FALSE;
+     init_common_controls();
+     balloon_window = CreateWindowExW( WS_EX_TOPMOST, TOOLTIPS_CLASSW, NULL,
+                                       WS_POPUP | TTS_ALWAYSTIP | TTS_NOPREFIX | TTS_BALLOON | TTS_CLOSE,
+@@ -281,15 +288,31 @@
+ 
+ static void hide_balloon( struct icon *icon )
+ {
+-    if (!balloon_icon) return;
++    if (!balloon_icon && !balloon_detached) return;
+     if (balloon_window)
+     {
+-        KillTimer( balloon_icon->window, BALLOON_SHOW_TIMER );
++        if (balloon_icon) KillTimer( balloon_icon->window, BALLOON_SHOW_TIMER );
++        KillTimer( tray_window, BALLOON_DETACHED_TIMER );
+         DestroyWindow( balloon_window );
+         balloon_window = 0;
+     }
+-    else KillTimer( balloon_icon->window, BALLOON_CREATE_TIMER );
++    else if (balloon_icon) KillTimer( balloon_icon->window, BALLOON_CREATE_TIMER );
+     balloon_icon = NULL;
++    balloon_detached = FALSE;
++}
++
++/* Local patch: keep a shown balloon alive after its icon is deleted,
++ * until the balloon timeout expires on the tray window timer. */
++static BOOL detach_balloon( struct icon *icon )
++{
++    if (balloon_icon != icon || !balloon_window) return FALSE;
++    KillTimer( icon->window, BALLOON_CREATE_TIMER );
++    KillTimer( icon->window, BALLOON_SHOW_TIMER );
++    SetWindowLongPtrW( balloon_window, GWLP_HWNDPARENT, (LONG_PTR)tray_window );
++    SetTimer( tray_window, BALLOON_DETACHED_TIMER, icon->info_timeout, NULL );
++    balloon_icon = NULL;
++    balloon_detached = TRUE;
++    return TRUE;
+ }
+ 
+ static void show_next_balloon(void)
+@@ -681,7 +704,7 @@
+     ShowWindow( icon->window, SW_HIDE );
+     systray_remove_icon( icon );
+ 
+-    update_balloon( icon );
++    if (!detach_balloon( icon )) update_balloon( icon );
+     update_tooltip_position( icon );
+ }
+ 
+@@ -1125,6 +1148,10 @@
+         update_systray_balloon_position();
+         break;
+ 
++    case WM_TIMER:
++        if (wparam == BALLOON_DETACHED_TIMER) hide_balloon( NULL );
++        break;
++
+     case WM_CLOSE:
+         /* don't destroy the tray window, just hide it */
+         ShowWindow( hwnd, SW_HIDE );

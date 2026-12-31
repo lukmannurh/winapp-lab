@@ -1,0 +1,12 @@
+runtime/
+prefix/
+apps/
+reports/
+*.exe
+*.dll
+*.mp4
+*.wav
+*.png
+__pycache__/
+*.o
+.env

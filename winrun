@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Single entry point for Windows App Lab.
+
+Commands:
+  winrun doctor            check package, tools, hardware, services
+  winrun run <exe> [args]  run a Windows app in the test prefix
+  winrun services audio    start PipeWire virtual speaker and microphone
+  winrun services display  start Xvfb, or Xorg dummy dual display with --dual
+  winrun stop              stop the Wine server for this prefix
+
+Wine is not Windows. Results prove Wine and substitute services only.
+"""
+import json, os, shutil, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+CFG = json.load(open(os.path.join(ROOT, 'config', 'default.json')))
+WINE = os.path.join(ROOT, CFG['wine'])
+WINESERVER = os.path.join(ROOT, CFG['wineserver'])
+PREFIX = os.path.join(ROOT, CFG['prefix'])
+DISPLAY = CFG['display']
+XDG = '/tmp/xdg-runtime'
+
+def base_env():
+    env = dict(os.environ)
+    env.update(WINEPREFIX=PREFIX, WINEARCH='win64', DISPLAY=DISPLAY,
+               WINEDLLOVERRIDES=CFG['dll_overrides'], WINEDEBUG='-all',
+               LIBGL_ALWAYS_SOFTWARE='1', XDG_RUNTIME_DIR=XDG)
+    if os.path.exists(CFG['vulkan_icd']):
+        env['VK_ICD_FILENAMES'] = CFG['vulkan_icd']
+    for k in list(env):
+        if 'proxy' in k.lower():
+            del env[k]
+    env['http_proxy'] = CFG['proxy_local']
+    os.makedirs(XDG, exist_ok=True)
+    return env
+
+def ensure_display(dual=False):
+    env = base_env()
+    r = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=env, capture_output=True)
+    if r.returncode == 0:
+        return None
+    if dual:
+        p = subprocess.Popen(['Xorg', DISPLAY, '-config',
+                              os.path.join(ROOT, 'config', 'xorg-dummy.conf'),
+                              '-noreset', '-nolisten', 'tcp'],
+                             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(4)
+        subprocess.run('xrandr --newmode 1366x768_60 85.50 1366 1436 1579 1782 768 771 781 798 -hsync +vsync 2>/dev/null; '
+                       'xrandr --addmode DUMMY1 1366x768_60 2>/dev/null; '
+                       'xrandr --output DUMMY0 --mode 1366x768 --pos 0x0; '
+                       'xrandr --output DUMMY1 --mode 1366x768_60 --right-of DUMMY0',
+                       shell=True, env=env, capture_output=True)
+        return p
+    w, h = CFG['resolution']
+    p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24'],
+                         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    return p
+
+def ensure_audio():
+    env = base_env()
+    r = subprocess.run(['pactl', 'info'], env=env, capture_output=True, text=True)
+    procs = []
+    if r.returncode != 0:
+        for cmd in (['pipewire'], ['dbus-run-session', '--', 'wireplumber'], ['pipewire-pulse']):
+            if shutil.which(cmd[0]):
+                procs.append(subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                time.sleep(2)
+    out = subprocess.run(['pactl', 'list', 'short', 'sinks'], env=env, capture_output=True, text=True).stdout
+    if 'war_speaker' not in out:
+        subprocess.run(['pactl', 'load-module', 'module-null-sink', 'sink_name=war_speaker'],
+                       env=env, capture_output=True)
+        subprocess.run(['pactl', 'load-module', 'module-virtual-source',
+                        'source_name=war_mic', 'master=war_speaker.monitor'],
+                       env=env, capture_output=True)
+        subprocess.run(['pactl', 'set-sink-volume', 'war_speaker', '100%'], env=env, capture_output=True)
+    return procs
+
+def ensure_proxy():
+    env = dict(os.environ)
+    r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18081'], capture_output=True)
+    if r.returncode == 0:
+        return None
+    bridge = os.path.join(ROOT, CFG['proxy_bridge'])
+    if not os.path.exists(bridge):
+        return None
+    p = subprocess.Popen([sys.executable, bridge], env=env,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(2)
+    return p
+
+def validate_delay(args):
+    for i, a in enumerate(args):
+        if a == '--delay':
+            if i + 1 >= len(args):
+                print('winrun: --delay membutuhkan nilai detik', file=sys.stderr); return False
+            v = args[i + 1]
+            if not v.isdigit() or int(v) > 60:
+                print(f'winrun: --delay harus bilangan bulat 0 sampai 60, diterima: {v}', file=sys.stderr)
+                return False
+    return True
+
+def toast_forward(args):
+    if '--toast' in args:
+        i = args.index('--toast')
+        title = args[i + 1] if i + 1 < len(args) else ''
+        body = args[i + 2] if i + 2 < len(args) else ''
+        if title and shutil.which('notify-send'):
+            subprocess.run(['notify-send', title, body], capture_output=True)
+
+def run_app(exe, args, is_app=False):
+    if is_app and not validate_delay(args):
+        return 2
+    ensure_display(dual='--dual' in args)
+    args = [a for a in args if a != '--dual']
+    ensure_audio()
+    if '--check-update' in args:
+        ensure_proxy()
+    if is_app:
+        toast_forward(args)
+    env = base_env()
+    cmd = ['nice', '-n', '19', WINE, exe] + args
+    return subprocess.run(cmd, env=env).returncode
+
+def doctor():
+    checks = []
+    def add(name, ok, detail):
+        checks.append((name, ok, detail))
+        print(('PASS' if ok else 'FAIL'), name, '-', detail)
+    add('wine', os.path.exists(WINE) or bool(shutil.which('wine')), WINE if os.path.exists(WINE) else (shutil.which('wine') or 'not found'))
+    print('INFO prefix', PREFIX, 'ready' if os.path.exists(os.path.join(PREFIX,'system.reg')) else 'will be created on first run')
+    for dll in ('mfreadwrite.dll', 'winhttp.dll'):
+        p = os.path.join(PREFIX, 'drive_c/windows/system32', dll)
+        print('INFO patch', dll, 'present' if os.path.exists(p) else 'not built, see patches/')
+    print('INFO explorer balloon patch', 'present' if os.path.exists(os.path.join(ROOT,'runtime/wine/lib/wine/x86_64-windows/explorer.exe')) else 'not built, see patches/explorer-patch')
+    for tool in ('ffmpeg', 'ffprobe', 'Xvfb', 'xdotool', 'pipewire', 'pactl', 'vulkaninfo'):
+        add('tool ' + tool, shutil.which(tool) is not None, shutil.which(tool) or 'not found')
+    for dev in ('/dev/snd', '/dev/dri', '/dev/kvm'):
+        print('INFO hardware', dev, 'present' if os.path.exists(dev) else 'absent, native proof is not possible here')
+    p = sum(1 for _, ok, _ in checks if ok)
+    print(f'doctor {p}/{len(checks)} passed')
+    return 0 if p == len(checks) else 1
+
+def main(argv):
+    if not argv or argv[0] in ('-h', '--help', 'help'):
+        print(__doc__); return 0
+    cmd, rest = argv[0], argv[1:]
+    if cmd == 'doctor':
+        return doctor()
+    if cmd == 'run':
+        if not rest:
+            print('winrun run <exe> [args]', file=sys.stderr); return 2
+        return run_app(os.path.abspath(rest[0]), rest[1:])
+    if cmd == 'services':
+        if rest and rest[0] == 'audio':
+            ensure_audio(); print('virtual audio ready: war_speaker and war_mic'); return 0
+        if rest and rest[0] == 'display':
+            ensure_display(dual='--dual' in rest); print('display ready on', DISPLAY); return 0
+        print('winrun services audio|display [--dual]', file=sys.stderr); return 2
+    if cmd == 'stop':
+        subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
+        print('wine server stopped'); return 0
+    print('unknown command:', cmd, file=sys.stderr)
+    print(__doc__, file=sys.stderr)
+    return 2
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
