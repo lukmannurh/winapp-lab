@@ -1,6 +1,6 @@
 //! Virtual display control.
 
-use crate::cfg::{Config, XDG};
+use crate::cfg::{runtime_dir, Config};
 use crate::proc;
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -71,7 +71,7 @@ fn spawn_quiet(program: &str, args: &[&str], env: &[(String, String)]) -> std::i
 /// Start the display when it is down. Returns the child id when this
 /// call started a server, or None when the display was already up.
 pub fn ensure_display(cfg: &Config, dual: bool) -> Result<Option<u32>, String> {
-    std::fs::create_dir_all(XDG).ok();
+    let _ = runtime_dir();
     if display_up(cfg) {
         return Ok(None);
     }

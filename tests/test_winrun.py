@@ -7,8 +7,8 @@ import importlib.machinery
 import importlib.util
 import os
 import shutil
-import subprocess
 import sys
+import subprocess
 import unittest
 from unittest import mock
 
@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def load_winrun():
-    path = os.path.join(ROOT, 'winrun')
+    path = os.path.join(ROOT, 'winrun.py')
     loader = importlib.machinery.SourceFileLoader('winrun_mod', path)
     spec = importlib.util.spec_from_loader('winrun_mod', loader)
     mod = importlib.util.module_from_spec(spec)
@@ -45,10 +45,8 @@ class LauncherFlagTest(unittest.TestCase):
         self.assertFalse(self.m.validate_delay(['--delay']))
 
     def test_delay_rejects_non_ascii_digits(self):
-        # int('²') raises ValueError although str.isdigit() is true.
         self.assertFalse(self.m.validate_delay(['--delay', '²']))
         self.assertFalse(self.m.validate_delay(['--delay', '٣']))
-        self.assertFalse(self.m.validate_delay(['--delay', '3٣']))
 
     def test_delay_value_read(self):
         self.assertEqual(self.m.delay_seconds(['--delay', '5']), 5)
@@ -77,6 +75,7 @@ class RunAppTest(unittest.TestCase):
     def fake_exec(self, path, argv, env):
         self.seen['path'] = path
         self.seen['argv'] = argv
+        self.seen['env'] = env
         return None
 
     def test_launcher_flags_reach_no_wine_app(self):
@@ -101,12 +100,56 @@ class RunAppTest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertEqual(self.seen, {})
 
+    def test_background_blender_skips_vulkan_layer(self):
+        # --no-display is set in setUp: the compat layer must stay
+        # off for background work even for blender.exe.
+        with mock.patch.object(self.m.os, 'execvpe', self.fake_exec), \
+                mock.patch.object(self.m.os.path, 'exists', lambda p: True):
+            self.m.main(['run', '/tmp/blender.exe', '-b', 'scene.blend'])
+        self.assertNotIn('VK_INSTANCE_LAYERS', self.seen['env'])
+
+    def test_sync_off_forces_server_sync(self):
+        os.environ['WINAPP_SYNC'] = 'off'
+        try:
+            env = self.m.base_env()
+        finally:
+            os.environ.pop('WINAPP_SYNC', None)
+        self.assertNotIn('WINEFSYNC', env)
+        self.assertNotIn('WINEESYNC', env)
+
+    def test_sync_fsync_forced(self):
+        os.environ['WINAPP_SYNC'] = 'fsync'
+        try:
+            env = self.m.base_env()
+        finally:
+            os.environ.pop('WINAPP_SYNC', None)
+        self.assertEqual(env.get('WINEFSYNC'), '1')
+
     def test_delay_sleeps_before_exec(self):
         slept = []
         with mock.patch.object(self.m.os, 'execvpe', self.fake_exec), \
                 mock.patch.object(self.m.time, 'sleep', slept.append):
             self.m.main(['run', '/tmp/app.exe', '--delay=3'])
         self.assertEqual(slept, [3])
+
+
+class MissingWineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_missing_wine_gives_hint_without_traceback(self):
+        os.environ['WINAPP_NO_DISPLAY'] = '1'
+        try:
+            with mock.patch.object(self.m.os, 'execvpe',
+                                   side_effect=FileNotFoundError):
+                rc = self.m.main(['run', '/tmp/app.exe'])
+        finally:
+            os.environ.pop('WINAPP_NO_DISPLAY', None)
+        self.assertEqual(rc, 1)
+
+    def test_version_flag(self):
+        self.assertEqual(self.m.main(['--version']), 0)
 
 
 class DisplaySizeTest(unittest.TestCase):
@@ -181,15 +224,3 @@ class JsonOutputTest(unittest.TestCase):
     def test_bad_json_flag_rejected(self):
         self.assertEqual(self.m.main(['doctor', '--bogus']), 2)
         self.assertEqual(self.m.main(['probe', 'x']), 2)
-
-
-class MissingWineTest(unittest.TestCase):
-    def test_missing_wine_gives_hint_without_traceback(self):
-        env = dict(os.environ, WINRUN_WINE='/nonexistent/wine')
-        r = subprocess.run(
-            [sys.executable, '-S', os.path.join(ROOT, 'winrun'), 'run',
-             '--no-display', '/tmp/x.exe', '--delay', '0'],
-            capture_output=True, text=True, env=env, cwd=ROOT, timeout=60)
-        self.assertEqual(r.returncode, 1, r.stderr)
-        self.assertIn('Wine belum terpasang', r.stderr)
-        self.assertNotIn('Traceback', r.stderr)

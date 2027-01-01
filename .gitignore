@@ -16,6 +16,7 @@ services/vcapture
 services/libvk_compat.so
 services/VkLayer_winapp_compat.json
 services/wlab-capture
+services/winrun-rs
 services/capture-rs/target/
 .build/
 .build-check/

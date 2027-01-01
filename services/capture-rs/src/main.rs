@@ -80,14 +80,8 @@ struct Xlib {
         c_uint,
     ) -> *mut XImage,
     shm_attach: unsafe extern "C" fn(*mut Display, *mut XShmSegmentInfo) -> c_int,
-    shm_get_image: unsafe extern "C" fn(
-        *mut Display,
-        Drawable,
-        *mut XImage,
-        c_int,
-        c_int,
-        c_ulong,
-    ) -> c_int,
+    shm_get_image:
+        unsafe extern "C" fn(*mut Display, Drawable, *mut XImage, c_int, c_int, c_ulong) -> c_int,
     sync: unsafe extern "C" fn(*mut Display, c_int) -> c_int,
     get_geometry: unsafe extern "C" fn(
         *mut Display,
@@ -103,8 +97,12 @@ struct Xlib {
     free: unsafe extern "C" fn(*mut c_void) -> c_int,
     conn_number: unsafe extern "C" fn(*mut Display) -> c_int,
     query_tree: unsafe extern "C" fn(
-        *mut Display, Drawable, *mut Drawable, *mut Drawable,
-        *mut *mut Drawable, *mut c_uint,
+        *mut Display,
+        Drawable,
+        *mut Drawable,
+        *mut Drawable,
+        *mut *mut Drawable,
+        *mut c_uint,
     ) -> c_int,
     pending: unsafe extern "C" fn(*mut Display) -> c_int,
     next_event: unsafe extern "C" fn(*mut Display, *mut u8) -> c_int,
@@ -119,6 +117,8 @@ struct Damage {
 }
 
 impl Damage {
+    // FFI signatures live in the Damage struct fields.
+    #[allow(clippy::missing_transmute_annotations)]
     unsafe fn load() -> Option<Damage> {
         // Optional libraries: absence means no damage mode, not failure
         // of the fixed-rate path. dlopen directly so a missing library
@@ -163,6 +163,8 @@ unsafe fn open_lib(name: &str) -> *mut c_void {
 }
 
 impl Xlib {
+    // FFI signatures live in the Xlib struct fields.
+    #[allow(clippy::missing_transmute_annotations)]
     unsafe fn load() -> Xlib {
         let x11 = open_lib("libX11.so.6");
         let xext = open_lib("libXext.so.6");
@@ -301,7 +303,7 @@ fn parse_args() -> Args {
         eprintln!("wlab-capture: size maksimum 3840x2160");
         std::process::exit(2);
     }
-    if frames < 1 || frames > MAX_FRAMES || fps < 1 || fps > MAX_FPS {
+    if !(1..=MAX_FRAMES).contains(&frames) || !(1..=MAX_FPS).contains(&fps) {
         eprintln!("wlab-capture: frames 1..600, fps 1..30");
         std::process::exit(2);
     }
@@ -357,7 +359,14 @@ fn dirty_rect(prev: Option<&[u8]>, cur: &[u8], w: usize, h: usize) -> Option<[i3
         left = left.min(lo / 4);
         right = right.max(hi / 4);
     }
-    top.map(|t| [left as i32, t as i32, (right - left) as i32, (bottom - t + 1) as i32])
+    top.map(|t| {
+        [
+            left as i32,
+            t as i32,
+            (right - left) as i32,
+            (bottom - t + 1) as i32,
+        ]
+    })
 }
 
 fn wait_readable(fd: c_int, ms: i64) -> bool {
@@ -494,8 +503,12 @@ fn main() {
                 eprintln!("wlab-capture: ekstensi Damage/Composite tidak ada");
                 std::process::exit(5);
             }
-            let (mut rroot, mut parent, mut kids, mut nkids) =
-                (0 as Drawable, 0 as Drawable, std::ptr::null_mut(), 0 as c_uint);
+            let (mut rroot, mut parent, mut kids, mut nkids) = (
+                0 as Drawable,
+                0 as Drawable,
+                std::ptr::null_mut(),
+                0 as c_uint,
+            );
             if (x.query_tree)(dpy, root, &mut rroot, &mut parent, &mut kids, &mut nkids) == 0
                 || nkids == 0
             {
@@ -507,11 +520,18 @@ fn main() {
             let mut best_area: u64 = 0;
             for &kid in kid_slice {
                 let (mut gr, mut gx2, mut gy2, mut gw, mut gh, mut gb2, mut gd2) = (
-                    0 as c_ulong, 0 as c_int, 0 as c_int, 0 as c_uint,
-                    0 as c_uint, 0 as c_uint, 0 as c_uint,
+                    0 as c_ulong,
+                    0 as c_int,
+                    0 as c_int,
+                    0 as c_uint,
+                    0 as c_uint,
+                    0 as c_uint,
+                    0 as c_uint,
                 );
-                if (x.get_geometry)(dpy, kid, &mut gr, &mut gx2, &mut gy2,
-                                     &mut gw, &mut gh, &mut gb2, &mut gd2) != 0 {
+                if (x.get_geometry)(
+                    dpy, kid, &mut gr, &mut gx2, &mut gy2, &mut gw, &mut gh, &mut gb2, &mut gd2,
+                ) != 0
+                {
                     let area = gw as u64 * gh as u64;
                     if area > best_area {
                         best_area = area;
@@ -582,7 +602,7 @@ fn main() {
                 // ffmpeg x11grab writes alpha 255 for every pixel. Xvfb leaves
                 // the alpha byte at 0. Fill it so both paths emit the same
                 // bytes for the same screen.
-                for px in cur_buf.chunks_exact_mut(4) {
+                for px in cur_buf.as_chunks_mut::<4>().0 {
                     px[3] = 255;
                 }
             }

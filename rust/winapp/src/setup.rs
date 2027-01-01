@@ -390,6 +390,14 @@ fn download(url: &str, dest: &Path) -> Result<(), String> {
             "2",
             "--connect-timeout",
             "30",
+            "--max-time",
+            "1800",
+            "--max-filesize",
+            "268435456",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "-A",
             "winrun-lab",
             "-o",
@@ -709,10 +717,8 @@ fn create_prefix(cfg: &Config, check_only: bool) -> bool {
 
     // Isolation: drop the z: drive that maps the whole Linux filesystem.
     let zdrive = cfg.prefix.join("dosdevices/z:");
-    if std::fs::symlink_metadata(&zdrive).is_ok() {
-        if std::fs::remove_file(&zdrive).is_ok() {
-            log("prefix", "removed z: drive mapping to the Linux filesystem");
-        }
+    if std::fs::symlink_metadata(&zdrive).is_ok() && std::fs::remove_file(&zdrive).is_ok() {
+        log("prefix", "removed z: drive mapping to the Linux filesystem");
     }
     let ready = cfg.prefix_ready();
     log("prefix", if ready { "ready" } else { "creation failed" });
@@ -827,7 +833,6 @@ fn same_inode(a: &Path, b: &Path) -> bool {
     }
 }
 
-
 /// Strip unneeded symbols from Wine ELF files, best effort. Measured
 /// 1 Jan 2027 on the pinned build: 47 ELF files, about 1.5 MB saved.
 /// PE DLLs are left alone. Without a strip tool nothing changes.
@@ -835,7 +840,9 @@ fn strip_elf(cfg: &Config, check_only: bool) {
     if check_only {
         return;
     }
-    let Some(strip) = proc::which("strip") else { return };
+    let Some(strip) = proc::which("strip") else {
+        return;
+    };
     let root = cfg.root.join("runtime/wine");
     if !root.is_dir() {
         return;
@@ -843,10 +850,14 @@ fn strip_elf(cfg: &Config, check_only: bool) {
     let mut stack = vec![root];
     let mut saved: u64 = 0;
     while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let path = entry.path();
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_dir() {
                 stack.push(path);
                 continue;
@@ -881,7 +892,10 @@ fn strip_elf(cfg: &Config, check_only: bool) {
         }
     }
     if saved > 0 {
-        log("wine", &format!("strip: ELF symbols removed, {} KB saved", saved / 1024));
+        log(
+            "wine",
+            &format!("strip: ELF symbols removed, {} KB saved", saved / 1024),
+        );
     }
 }
 
@@ -947,10 +961,7 @@ fn build_vk_compat(cfg: &Config, check_only: bool) {
         .arg(&tmp)
         .arg(&src)
         .output();
-    let built = match result {
-        Ok(out) if out.status.success() && tmp.exists() => true,
-        _ => false,
-    };
+    let built = matches!(result, Ok(out) if out.status.success() && tmp.exists());
     if !built {
         let _ = std::fs::remove_file(&tmp);
         log(

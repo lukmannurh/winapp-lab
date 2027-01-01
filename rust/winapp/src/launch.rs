@@ -159,10 +159,12 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
         .map(|s| s.to_string_lossy().to_lowercase())
         .unwrap_or_default();
     let layer_dir = cfg.root.join("services");
-    let wants_layer = std::env::var("WINAPP_VULKAN_COMPAT")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-        || exe_name == "blender.exe";
+    // Auto only for a GUI run: a background or CLI run gains nothing
+    // from the layer and still pays Vulkan loader work. Explicit
+    // WINAPP_VULKAN_COMPAT=1 always enables it, =0 never does.
+    let compat = std::env::var("WINAPP_VULKAN_COMPAT").unwrap_or_default();
+    let wants_layer =
+        compat == "1" || (compat != "0" && !no_display && !cli_only && exe_name == "blender.exe");
     if wants_layer && layer_dir.join("libvk_compat.so").exists() {
         env.retain(|(k, _)| k != "VK_ADD_LAYER_PATH" && k != "VK_INSTANCE_LAYERS");
         env.push((

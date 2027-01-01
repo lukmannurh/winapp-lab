@@ -213,21 +213,45 @@ def safe_members(tf, dest):
 
 
 def download(url, dest):
+    # Bounded download: HTTPS only, 30 minutes total, 256 MB cap
+    # (the pinned archive is about 98 MB). A slow or oversized
+    # response must not hang setup or fill the disk; the partial
+    # file is removed on any failure.
+    import time
     part = dest + ".part"
     log("wine", f"download {url}")
+    if not url.startswith("https://"):
+        raise SystemExit(f"refusing non-HTTPS download: {url}")
     req = urllib.request.Request(url, headers={"User-Agent": "winrun-lab"})
     done = 0
-    with urllib.request.urlopen(req) as resp, open(part, "wb") as out:
-        total = int(resp.headers.get("Content-Length") or 0)
-        while True:
-            chunk = resp.read(1 << 20)
-            if not chunk:
-                break
-            out.write(chunk)
-            done += len(chunk)
-            if total:
-                print(f"\r[wine] {done // (1 << 20)} / "
-                      f"{total // (1 << 20)} MB", end="", flush=True)
+    deadline = time.time() + 1800
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp, \
+                open(part, "wb") as out:
+            if not resp.geturl().startswith("https://"):
+                raise SystemExit("download redirected off HTTPS")
+            total = int(resp.headers.get("Content-Length") or 0)
+            if total > 256 << 20:
+                raise SystemExit(f"download too large: {total} bytes")
+            while True:
+                if time.time() > deadline:
+                    raise SystemExit("download timed out after 1800 s")
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                done += len(chunk)
+                if done > 256 << 20:
+                    raise SystemExit("download exceeded 256 MB cap")
+                out.write(chunk)
+                if total:
+                    print(f"\r[wine] {done // (1 << 20)} / "
+                          f"{total // (1 << 20)} MB", end="", flush=True)
+    except BaseException:
+        try:
+            os.unlink(part)
+        except OSError:
+            pass
+        raise
     print()
     os.replace(part, dest)
     return dest
@@ -583,6 +607,52 @@ def build_capture_rs(check_only):
     log("capture-rs", f"built with cargo, {os.path.getsize(dst)} bytes")
 
 
+def build_launcher_rs(check_only):
+    """Build the Rust launcher when cargo is present.
+
+    The winrun shell entry point execs services/winrun-rs when it
+    exists and falls back to winrun.py otherwise. Measured 1 Jan
+    2027, hostname.exe median CPU: plain Wine 0.031 s, Rust
+    launcher 0.034 s, Python launcher 0.092 s. The same binary
+    carries the proxy bridge, so no Python stays resident for it.
+    Best effort: nothing is installed for this.
+    """
+    crate = os.path.join(ROOT, "rust", "winapp")
+    src_dir = os.path.join(crate, "src")
+    dst = os.path.join(ROOT, "services", "winrun-rs")
+    if not os.path.isdir(src_dir):
+        return
+    newest = max(os.path.getmtime(os.path.join(src_dir, f))
+                 for f in os.listdir(src_dir) if f.endswith(".rs"))
+    if os.path.exists(dst) and os.path.getmtime(dst) >= newest:
+        log("launcher-rs", "native launcher present")
+        return
+    cargo = shutil.which("cargo")
+    if not cargo:
+        log("launcher-rs", "no cargo; Python launcher stays")
+        return
+    if check_only:
+        log("launcher-rs", f"would build with {cargo}")
+        return
+    tmpdir = os.path.join(ROOT, ".build", "launcher-rs")
+    env = dict(os.environ, CARGO_TARGET_DIR=tmpdir,
+               CARGO_BUILD_JOBS=os.environ.get("CARGO_BUILD_JOBS", "2"))
+    r = subprocess.run([cargo, "build", "--release", "--offline",
+                        "-p", "winapp"],
+                       cwd=ROOT, capture_output=True, text=True, env=env)
+    built = os.path.join(tmpdir, "release", "winrun")
+    if r.returncode != 0 or not os.path.exists(built):
+        log("launcher-rs", "build failed; Python launcher stays")
+        shutil.rmtree(tmpdir, ignore_errors=True)
+        return
+    tmp = dst + ".tmp"
+    shutil.copy2(built, tmp)
+    os.chmod(tmp, 0o755)
+    os.replace(tmp, dst)
+    shutil.rmtree(os.path.join(ROOT, ".build"), ignore_errors=True)
+    log("launcher-rs", f"built with cargo, {os.path.getsize(dst)} bytes")
+
+
 def free_mb(path):
     return shutil.disk_usage(path).free // (1 << 20)
 
@@ -626,6 +696,7 @@ def main(argv=None):
         ok = install_system_tools(a.check) and ok
     build_vcapture(a.check)
     build_capture_rs(a.check)
+    build_launcher_rs(a.check)
     build_vk_compat(a.check)
     ok = install_wine(a.check, a.system_wine, a.keep_tar) and ok
     if wine_ready():
@@ -643,7 +714,7 @@ def main(argv=None):
     winrun = os.path.join(ROOT, "winrun")
     if os.path.exists(winrun):
         log("doctor", "run ./winrun doctor")
-        r = subprocess.run([sys.executable, winrun, "doctor"])
+        r = subprocess.run([winrun, "doctor"])
         ok = ok and r.returncode == 0
     print("setup " + ("complete" if ok else "finished with failures above"))
     if ok:

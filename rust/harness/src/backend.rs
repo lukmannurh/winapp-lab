@@ -89,12 +89,7 @@ pub fn fresh(out: &Path, inputs: &[&Path]) -> bool {
             }
         }
     }
-    if std::fs::symlink_metadata(out).is_ok() {
-        if std::fs::remove_file(out).is_err() {
-            return false;
-        }
-    }
-    true
+    !(std::fs::symlink_metadata(out).is_ok() && std::fs::remove_file(out).is_err())
 }
 
 pub fn probe(path: &Path) -> Option<String> {
@@ -233,7 +228,7 @@ pub fn export_resize(video: &Path, width: u32, height: u32, out: &Path) -> bool 
     if !(2..=7680).contains(&width) || !(2..=4320).contains(&height) {
         return false;
     }
-    if width % 2 != 0 || height % 2 != 0 || !fresh(out, &[video]) {
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) || !fresh(out, &[video]) {
         return false;
     }
     let args: Vec<String> = vec![

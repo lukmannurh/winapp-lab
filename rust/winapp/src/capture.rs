@@ -195,10 +195,7 @@ pub fn dirty_rect(
         left = left.min(first);
         right = right.max(last);
     }
-    match top {
-        None => None,
-        Some(t) => Some((left, t, right - left, bottom - t + 1)),
-    }
+    top.map(|t| (left, t, right - left, bottom - t + 1))
 }
 
 /// Dump frames as JSON lines. Native MIT-SHM helper first when it is
@@ -460,8 +457,8 @@ mod tests {
         let h = 3;
         let a = vec![0u8; w * h * 4];
         let mut b = a.clone();
-        b[(0 * 4 + 2) * 4] = 1;
-        b[(1 * 4 + 3) * 4] = 1;
+        b[2 * 4] = 1;
+        b[(4 + 3) * 4] = 1;
         assert_eq!(dirty_rect(Some(&a), &b, w, h), Some((2, 0, 2, 2)));
     }
 

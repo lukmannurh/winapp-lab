@@ -17,7 +17,89 @@ pub struct Config {
     pub wineserver: PathBuf,
 }
 
-pub const XDG: &str = "/tmp/xdg-runtime";
+/// Private runtime directory for sockets and markers. Use the
+/// caller's XDG_RUNTIME_DIR when it exists, belongs to this uid,
+/// and is not a symlink. Otherwise create $TMPDIR/winrun-<uid>
+/// with mode 0700. A fixed shared path would let another account
+/// plant sockets there first.
+pub fn runtime_dir() -> PathBuf {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let uid = libc_getuid();
+    if let Ok(cand) = std::env::var("XDG_RUNTIME_DIR") {
+        let p = PathBuf::from(&cand);
+        if p.is_dir() && !p.is_symlink() {
+            if let Ok(m) = std::fs::metadata(&p) {
+                if m.uid() == uid {
+                    return p;
+                }
+            }
+        }
+    }
+    let base = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_string());
+    let path = PathBuf::from(base).join(format!("winrun-{}", uid));
+    if path.is_symlink() {
+        return path;
+    }
+    let _ = std::fs::create_dir_all(&path);
+    if let Ok(m) = std::fs::metadata(&path) {
+        if m.uid() == uid && m.mode() & 0o777 != 0o700 {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    path
+}
+
+fn libc_getuid() -> u32 {
+    // std has no getuid; read it from /proc/self/status.
+    if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
+        for line in s.lines() {
+            if let Some(rest) = line.strip_prefix("Uid:") {
+                if let Some(first) = rest.split_whitespace().next() {
+                    if let Ok(uid) = first.parse() {
+                        return uid;
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+/// Pick the cheapest Wine synchronisation this kernel supports:
+/// fsync needs futex2 waitv (kernel 5.16 and newer), esync needs a
+/// high open-file limit, anything else keeps server sync.
+fn auto_sync() -> String {
+    if let Ok(release) = std::fs::read_to_string("/proc/sys/kernel/osrelease") {
+        let mut parts = release.trim().split('.');
+        let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+        let minor: u32 = parts
+            .next()
+            .and_then(|p| {
+                p.trim_end_matches(|c: char| !c.is_ascii_digit())
+                    .parse()
+                    .ok()
+            })
+            .unwrap_or(0);
+        if (major, minor) >= (5, 16) {
+            return "fsync".to_string();
+        }
+    }
+    if let Ok(limits) = std::fs::read_to_string("/proc/self/limits") {
+        for line in limits.lines() {
+            if line.starts_with("Max open files") {
+                let soft: u64 = line
+                    .split_whitespace()
+                    .nth(3)
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(0);
+                if soft >= 65536 {
+                    return "esync".to_string();
+                }
+            }
+        }
+    }
+    "off".to_string()
+}
 
 /// Find the project root: the nearest ancestor of the binary or of the
 /// current directory that holds config/default.json.
@@ -110,7 +192,10 @@ impl Config {
             ("WINEDLLOVERRIDES", self.dll_overrides.clone()),
             ("WINEDEBUG", "-all".to_string()),
             ("LIBGL_ALWAYS_SOFTWARE", "1".to_string()),
-            ("XDG_RUNTIME_DIR", XDG.to_string()),
+            (
+                "XDG_RUNTIME_DIR",
+                runtime_dir().to_string_lossy().to_string(),
+            ),
             ("LP_NUM_THREADS", threads.clone()),
             ("OMP_NUM_THREADS", threads.clone()),
             ("OPENBLAS_NUM_THREADS", threads.clone()),
@@ -123,8 +208,14 @@ impl Config {
             env.retain(|(key, _)| key != k);
             env.push((k.to_string(), v));
         }
-        // Opt-in Wine sync, see winrun: WINAPP_SYNC=fsync or esync.
-        match std::env::var("WINAPP_SYNC").unwrap_or_default().as_str() {
+        // Wine sync: fsync by default on kernels with futex2 waitv
+        // (5.16 and newer), esync only with a high file-descriptor
+        // limit, server sync otherwise. WINAPP_SYNC=fsync, esync,
+        // or off forces one path. Server sync round-trips the
+        // wineserver for every wait; fsync waits in the kernel.
+        let sync = std::env::var("WINAPP_SYNC").unwrap_or_else(|_| "auto".to_string());
+        let sync = if sync == "auto" { auto_sync() } else { sync };
+        match sync.as_str() {
             "fsync" => env.push(("WINEFSYNC".to_string(), "1".to_string())),
             "esync" => env.push(("WINEESYNC".to_string(), "1".to_string())),
             _ => {}
@@ -132,7 +223,7 @@ impl Config {
         if Path::new(&self.vulkan_icd).exists() {
             env.push(("VK_ICD_FILENAMES".to_string(), self.vulkan_icd.clone()));
         }
-        let _ = std::fs::create_dir_all(XDG);
+        let _ = runtime_dir();
         env
     }
 
@@ -155,11 +246,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "winapp-cfg-{}-{}",
-            std::process::id(),
-            n
-        ));
+        let dir = std::env::temp_dir().join(format!("winapp-cfg-{}-{}", std::process::id(), n));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         std::fs::write(
             dir.join("config/default.json"),
@@ -202,7 +289,11 @@ mod tests {
 
     #[test]
     fn missing_key_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("winapp-bad-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!(
+            "winapp-bad-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         std::fs::write(dir.join("config/default.json"), r#"{"display": ":99"}"#).unwrap();
         assert!(Config::load_from(&dir).is_err());

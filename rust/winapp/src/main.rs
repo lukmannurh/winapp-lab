@@ -36,6 +36,10 @@ fn run(argv: &[String]) -> i32 {
         }
         Some(c) => c.as_str(),
     };
+    if cmd == "--version" || cmd == "version" {
+        println!("winrun-lab {}", env!("CARGO_PKG_VERSION"));
+        return 0;
+    }
     if cmd == "-h" || cmd == "--help" || cmd == "help" {
         println!("{}", DOC);
         return 0;

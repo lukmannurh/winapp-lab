@@ -1,15 +1,14 @@
 //! Virtual speaker and microphone through PipeWire.
 
-use crate::cfg::{Config, XDG};
+use crate::cfg::{runtime_dir, Config};
 use crate::proc;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub fn ensure_audio(cfg: &Config) -> Result<(), String> {
     let env = cfg.base_env();
-    let marker = PathBuf::from(XDG).join("winapp-audio-ready");
-    let sock = PathBuf::from(XDG).join("pulse/native");
+    let marker = runtime_dir().join("winapp-audio-ready");
+    let sock = runtime_dir().join("pulse/native");
 
     // Fast path: a marker newer than the Pulse socket means a previous
     // run already created war_speaker and war_mic and set the defaults.
@@ -81,6 +80,6 @@ mod tests {
 
     #[test]
     fn missing_marker_is_not_fresh() {
-        assert!(mtime(&PathBuf::from("/nonexistent/marker")).is_none());
+        assert!(mtime(std::path::Path::new("/nonexistent/marker")).is_none());
     }
 }

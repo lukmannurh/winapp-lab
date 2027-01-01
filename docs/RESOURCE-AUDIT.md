@@ -46,10 +46,21 @@ the ffmpeg path stays. Nothing is installed for this.
 
 ## Launcher cost
 
-`winrun --help` takes about 46 to 54 ms and about 12 MB peak RSS,
-measured 1 January 2027. Lazy imports and the `-S` shebang keep it
-there. Long commands exec into Wine or the capture helper, so the
-launcher holds no RAM while the app runs.
+Measured 1 January 2027, median of interleaved runs. `winrun
+--help`: about 7 ms wall and CPU through the Rust launcher, about
+68 ms through the Python fallback. A small CLI app
+(`hostname.exe`) through the full run path: median CPU 0.031 s in
+plain Wine, 0.034 s in the lab with the Rust launcher, 0.092 s in
+the lab with the Python launcher. The Python gap was interpreter
+startup, not the virtual services: Xvfb and PipeWire are native
+daemons that idle near zero CPU, and the proxy bridge and capture
+helper run from the Rust binary. Long commands exec into Wine or
+the capture helper, so the launcher holds no RAM while the app
+runs.
+
+Wine synchronisation defaults to fsync on kernels 5.16 and newer
+(`WINAPP_SYNC=off` forces server sync). The Vulkan compat layer
+loads only for GUI runs; background and CLI runs skip it.
 
 ## Damage tracking
 

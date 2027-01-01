@@ -21,11 +21,11 @@ The target is a Linux machine without a GPU, with about 512 MB RAM for light app
 - Xvfb does not listen on TCP.
 - Wine debug output stays off.
 - Apps run at normal priority. Set `WINAPP_NICE=19` to be polite on a shared machine.
-- The launcher starts in about 56 ms (`winrun --help`, measured 1 Jan 2027): lazy imports, no `json` import on the run path, `-S` shebang. Audio setup is skipped when a marker newer than the Pulse socket proves a previous run already created the virtual devices.
+- The launcher is Rust when setup could build it: `winrun --help` about 7 ms against about 68 ms for the Python fallback, measured 1 Jan 2027. Audio setup is skipped when a marker newer than the Pulse socket proves a previous run already created the virtual devices.
 - Setup skips Wine C headers, man pages, and static `.a` libraries, about 172 MB no test app loads.
 - Setup hardlinks the prefix DLL copies to the identical runtime files. Measured 1 Jan 2027: 754 files, 305 MB saved, hash-identical before linking.
 - `./setup.sh --slim` also drops the 32-bit DLL set (about 294 MB) for 64-bit apps only.
-- Optional Wine sync: `WINAPP_SYNC=fsync ./winrun run App.exe` or `WINAPP_SYNC=esync`. Measured 1 Jan 2027 on a loaded machine, `hostname.exe` median 4.94 s with fsync and 4.96 s with esync against 5.05 s plain Wine, seven interleaved runs each. Not default: fsync needs a recent kernel, esync needs a high file-descriptor limit.
+- Wine sync uses fsync by default on kernels 5.16 and newer, esync only with a high file-descriptor limit, server sync otherwise. `WINAPP_SYNC=off` forces server sync. The Vulkan compat layer loads only for GUI runs.
 - Setup strips unneeded symbols from Wine ELF files when `strip` is present: 47 files, about 1.5 MB saved, measured 1 Jan 2027. PE DLLs are left alone.
 - `winemenubuilder.exe` is disabled; no menu-builder process runs for a test prefix.
 

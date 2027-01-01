@@ -21,5 +21,9 @@ jobs:
           ./winrun probe --json > probe.json
           python3 -c "import json; d=json.load(open('doctor.json')); assert d['tool']=='winrun-lab' and d['total']==len(d['checks'])"
           python3 -c "import json; d=json.load(open('probe.json')); assert d['command']=='probe' and len(d['rows'])>=10"
+      - name: Rust format and clippy gate
+        run: |
+          cargo fmt --all --check
+          cargo clippy --offline --workspace --all-targets -- -D warnings
       - name: Rust tests, offline, no crates
         run: cargo test --offline --workspace

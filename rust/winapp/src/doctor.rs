@@ -28,23 +28,49 @@ pub fn doctor(cfg: &Config, as_json: bool) -> i32 {
         wine_path,
     );
     {
-        let detail = if cfg.prefix_ready() { "ready" } else { "will be created on first run" };
-        if !as_json { println!("INFO prefix {} {}", cfg.prefix.display(), detail); }
-        info.push(("prefix".into(), cfg.prefix.display().to_string(), detail.into()));
+        let detail = if cfg.prefix_ready() {
+            "ready"
+        } else {
+            "will be created on first run"
+        };
+        if !as_json {
+            println!("INFO prefix {} {}", cfg.prefix.display(), detail);
+        }
+        info.push((
+            "prefix".into(),
+            cfg.prefix.display().to_string(),
+            detail.into(),
+        ));
     }
     for dll in ["mfreadwrite.dll", "winhttp.dll"] {
         let path = cfg.prefix.join("drive_c/windows/system32").join(dll);
-        let detail = if path.exists() { "present" } else { "not built, see patches/" };
-        if !as_json { println!("INFO patch {} {}", dll, detail); }
+        let detail = if path.exists() {
+            "present"
+        } else {
+            "not built, see patches/"
+        };
+        if !as_json {
+            println!("INFO patch {} {}", dll, detail);
+        }
         info.push(("patch".into(), dll.to_string(), detail.into()));
     }
     let explorer = cfg
         .root
         .join("runtime/wine/lib/wine/x86_64-windows/explorer.exe");
     {
-        let detail = if explorer.exists() { "present" } else { "not built, see patches/explorer-patch" };
-        if !as_json { println!("INFO explorer balloon patch {}", detail); }
-        info.push(("explorer balloon patch".into(), "explorer.exe".into(), detail.into()));
+        let detail = if explorer.exists() {
+            "present"
+        } else {
+            "not built, see patches/explorer-patch"
+        };
+        if !as_json {
+            println!("INFO explorer balloon patch {}", detail);
+        }
+        info.push((
+            "explorer balloon patch".into(),
+            "explorer.exe".into(),
+            detail.into(),
+        ));
     }
     for tool in [
         "ffmpeg",
@@ -66,8 +92,14 @@ pub fn doctor(cfg: &Config, as_json: bool) -> i32 {
         );
     }
     for dev in ["/dev/snd", "/dev/dri", "/dev/kvm"] {
-        let detail = if Path::new(dev).exists() { "present" } else { "absent, native proof is not possible here" };
-        if !as_json { println!("INFO hardware {} {}", dev, detail); }
+        let detail = if Path::new(dev).exists() {
+            "present"
+        } else {
+            "absent, native proof is not possible here"
+        };
+        if !as_json {
+            println!("INFO hardware {} {}", dev, detail);
+        }
         info.push(("hardware".into(), dev.to_string(), detail.into()));
     }
     let passed = checks.iter().filter(|(_, ok, _)| *ok).count();
@@ -77,16 +109,35 @@ pub fn doctor(cfg: &Config, as_json: bool) -> i32 {
             ("command".into(), Value::Str("doctor".into())),
             ("passed".into(), Value::Num(passed as f64)),
             ("total".into(), Value::Num(checks.len() as f64)),
-            ("checks".into(), Value::Arr(checks.iter().map(|(n, ok, d)| Value::Obj(vec![
-                ("name".into(), Value::Str(n.clone())),
-                ("ok".into(), Value::Bool(*ok)),
-                ("detail".into(), Value::Str(d.clone())),
-            ])).collect())),
-            ("info".into(), Value::Arr(info.iter().map(|(k, n, d)| Value::Obj(vec![
-                ("kind".into(), Value::Str(k.clone())),
-                ("name".into(), Value::Str(n.clone())),
-                ("detail".into(), Value::Str(d.clone())),
-            ])).collect())),
+            (
+                "checks".into(),
+                Value::Arr(
+                    checks
+                        .iter()
+                        .map(|(n, ok, d)| {
+                            Value::Obj(vec![
+                                ("name".into(), Value::Str(n.clone())),
+                                ("ok".into(), Value::Bool(*ok)),
+                                ("detail".into(), Value::Str(d.clone())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "info".into(),
+                Value::Arr(
+                    info.iter()
+                        .map(|(k, n, d)| {
+                            Value::Obj(vec![
+                                ("kind".into(), Value::Str(k.clone())),
+                                ("name".into(), Value::Str(n.clone())),
+                                ("detail".into(), Value::Str(d.clone())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
         ]);
         println!("{}", out.to_string());
     } else {
@@ -211,12 +262,24 @@ pub fn probe(cfg: &Config, as_json: bool) -> i32 {
         let out = Value::Obj(vec![
             ("tool".into(), Value::Str("winrun-lab".into())),
             ("command".into(), Value::Str("probe".into())),
-            ("rows".into(), Value::Arr(rows.iter().map(|(n, s, d)| Value::Obj(vec![
-                ("name".into(), Value::Str(n.clone())),
-                ("status".into(), Value::Str(s.clone())),
-                ("detail".into(), Value::Str(d.clone())),
-            ])).collect())),
-            ("note".into(), Value::Str("virtual and software paths are not real hardware".into())),
+            (
+                "rows".into(),
+                Value::Arr(
+                    rows.iter()
+                        .map(|(n, s, d)| {
+                            Value::Obj(vec![
+                                ("name".into(), Value::Str(n.clone())),
+                                ("status".into(), Value::Str(s.clone())),
+                                ("detail".into(), Value::Str(d.clone())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "note".into(),
+                Value::Str("virtual and software paths are not real hardware".into()),
+            ),
         ]);
         println!("{}", out.to_string());
     } else {
