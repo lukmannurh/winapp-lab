@@ -85,10 +85,35 @@ def display_up():
     # this lab started. It avoids one xdpyinfo process per run.
     # Measured 1 Jan 2027 with Blender: same result, one less process.
     num = DISPLAY.rsplit(':', 1)[-1].split('.')[0]
-    if os.path.exists('/tmp/.X11-unix/X' + num):
-        return True
-    return subprocess.run(['xdpyinfo', '-display', DISPLAY],
-                          capture_output=True).returncode == 0
+    sock = '/tmp/.X11-unix/X' + num
+    if os.path.exists(sock):
+        # A socket file alone is not proof: after a kill or machine
+        # restart it stays behind with no Xvfb behind it, and apps
+        # then quit on a dead display. Connect to prove it lives;
+        # clear a stale socket and lock so Xvfb can start again.
+        import socket
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(1.0)
+        try:
+            s.connect(sock)
+            return True
+        except OSError:
+            for stale in (sock, '/tmp/.X' + num + '-lock'):
+                try:
+                    os.unlink(stale)
+                except OSError:
+                    pass
+            return False
+        finally:
+            s.close()
+    try:
+        return subprocess.run(['xdpyinfo', '-display', DISPLAY],
+                              capture_output=True).returncode == 0
+    except FileNotFoundError:
+        # No xdpyinfo (setup installs x11-utils): the socket check
+        # above is the only proof available, so report down and let
+        # ensure_display start Xvfb instead of crashing.
+        return False
 
 def ensure_display(dual=False):
     import subprocess
@@ -252,7 +277,7 @@ def doctor():
         p = os.path.join(PREFIX, 'drive_c/windows/system32', dll)
         print('INFO patch', dll, 'present' if os.path.exists(p) else 'not built, see patches/')
     print('INFO explorer balloon patch', 'present' if os.path.exists(os.path.join(ROOT,'runtime/wine/lib/wine/x86_64-windows/explorer.exe')) else 'not built, see patches/explorer-patch')
-    for tool in ('ffmpeg', 'ffprobe', 'Xvfb', 'xdotool', 'pipewire', 'pactl', 'vulkaninfo'):
+    for tool in ('ffmpeg', 'ffprobe', 'Xvfb', 'xdotool', 'xdpyinfo', 'pipewire', 'pactl', 'vulkaninfo'):
         add('tool ' + tool, shutil.which(tool) is not None, shutil.which(tool) or 'not found')
     for dev in ('/dev/snd', '/dev/dri', '/dev/kvm'):
         print('INFO hardware', dev, 'present' if os.path.exists(dev) else 'absent, native proof is not possible here')
@@ -299,9 +324,16 @@ def main(argv):
     if cmd == 'probe':
         return probe()
     if cmd == 'run':
+        # Lab flags may come before or after the exe:
+        # winrun run --no-display App.exe -b ... works like
+        # winrun run App.exe --no-display -b ...
+        lab_flags = []
+        while rest and rest[0] in ('--no-display', '--dual', '--audio'):
+            lab_flags.append(rest.pop(0))
         if not rest:
-            print('winrun run <exe> [args]', file=sys.stderr); return 2
-        return run_app(os.path.abspath(rest[0]), rest[1:])
+            print('winrun run [--no-display] <exe> [args]', file=sys.stderr)
+            return 2
+        return run_app(os.path.abspath(rest[0]), lab_flags + rest[1:])
     if cmd == 'services':
         if rest and rest[0] == 'audio':
             ensure_audio(); print('virtual audio ready: war_speaker and war_mic'); return 0
@@ -317,8 +349,11 @@ def main(argv):
         ensure_display()
         w, h = CFG['resolution']
         env = base_env()
-        info = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=env,
-                              capture_output=True, text=True).stdout
+        try:
+            info = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=env,
+                                  capture_output=True, text=True).stdout
+        except FileNotFoundError:
+            info = ''  # config resolution above stays the capture size
         for line in info.splitlines():
             if 'dimensions:' in line:
                 size = line.split('dimensions:')[1].split()[0]

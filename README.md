@@ -230,6 +230,19 @@ adds the virtual display, audio, capture, doctor, and counted
 evidence. It ran the 963 MB app on a shared Linux machine with no
 GPU and about 0.7 GB peak RSS for the render.
 
+Retested 1 January 2027 after the capture merge, same five apps, one
+at a time: doctor 9 of 9, Luke Capture `--version` and `--self-check`
+pass at 48 MB peak RSS, Notepad++ and SumatraPDF GUI screenshots pass,
+Plink 0.85 prints its release, Blender `--version` passes, the Cycles
+render above repeats at 687 MB peak RSS (33.3 s wall on a loaded
+machine including first denoising-kernel load, 7.16 s inside Blender),
+and the Blender GUI passes on both the OpenGL and Vulkan backends,
+screenshot-verified. The retest found and fixed three lab bugs: a
+stale X socket after a machine restart made GUI apps quit on a dead
+display, lab flags before the exe (`winrun run --no-display App.exe`)
+failed, and a missing `xdpyinfo` crashed display startup instead of
+starting Xvfb. `winrun vcapture` repeats at 30 frames, 1366x768.
+
 Apps came from their official release pages. The 32-bit 7-Zip standalone
 `7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
 prefix or a 64-bit build. A pass proves the app runs in Wine on the virtual
