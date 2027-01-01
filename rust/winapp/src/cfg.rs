@@ -143,7 +143,17 @@ mod tests {
     use super::*;
 
     fn fixture() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("winapp-cfg-{}", std::process::id()));
+        // Unique per call: tests run in parallel in one process, and a
+        // shared fixture directory let one test delete the config
+        // while another was reading it (seen on GitHub CI).
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "winapp-cfg-{}-{}",
+            std::process::id(),
+            n
+        ));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         std::fs::write(
             dir.join("config/default.json"),
@@ -186,7 +196,7 @@ mod tests {
 
     #[test]
     fn missing_key_is_an_error() {
-        let dir = std::env::temp_dir().join(format!("winapp-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("winapp-bad-{}-{:?}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         std::fs::write(dir.join("config/default.json"), r#"{"display": ":99"}"#).unwrap();
         assert!(Config::load_from(&dir).is_err());
