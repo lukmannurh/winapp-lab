@@ -224,3 +224,68 @@ class JsonOutputTest(unittest.TestCase):
     def test_bad_json_flag_rejected(self):
         self.assertEqual(self.m.main(['doctor', '--bogus']), 2)
         self.assertEqual(self.m.main(['probe', 'x']), 2)
+
+
+class RuntimeDirTest(unittest.TestCase):
+    """Runtime dir must be private: no shared /tmp path, no symlink."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def setUp(self):
+        import tempfile
+        self.base = tempfile.mkdtemp(prefix='winrun-rt-')
+
+    def tearDown(self):
+        shutil.rmtree(self.base, ignore_errors=True)
+
+    def test_private_env_dir_is_accepted(self):
+        d = os.path.join(self.base, 'xdg')
+        os.makedirs(d, mode=0o700)
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': d, 'TMPDIR': self.base}):
+            self.assertEqual(self.m.runtime_dir(), d)
+
+    def test_loose_env_dir_is_rejected(self):
+        d = os.path.join(self.base, 'loose')
+        os.makedirs(d)
+        os.chmod(d, 0o755)
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': d, 'TMPDIR': self.base}):
+            got = self.m.runtime_dir()
+        self.assertEqual(got, os.path.join(self.base, 'winrun-%d' % os.getuid()))
+        self.assertEqual(os.stat(got).st_mode & 0o777, 0o700)
+
+    def test_symlink_env_dir_is_rejected(self):
+        real = os.path.join(self.base, 'real')
+        os.makedirs(real, mode=0o700)
+        link = os.path.join(self.base, 'link')
+        os.symlink(real, link)
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': link, 'TMPDIR': self.base}):
+            got = self.m.runtime_dir()
+        self.assertNotEqual(got, link)
+
+    def test_planted_symlink_fallback_fails(self):
+        elsewhere = os.path.join(self.base, 'elsewhere')
+        os.makedirs(elsewhere)
+        planted = os.path.join(self.base, 'winrun-%d' % os.getuid())
+        os.symlink(elsewhere, planted)
+        with mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': '', 'TMPDIR': self.base}):
+            with self.assertRaises(OSError):
+                self.m.runtime_dir()
+
+    def test_base_env_omits_unresolved_dir(self):
+        cfg = {'dll_overrides': 'a=b', 'proxy_local': 'http://127.0.0.1:18080',
+               'vulkan_icd': '', 'sync': '', 'wineserver': 'wineserver'}
+        with mock.patch.object(self.m, 'CFG', cfg), \
+                mock.patch.object(self.m, 'XDG', None), \
+                mock.patch.object(self.m, 'RUNTIME_DIR_ERROR', 'not private'):
+            env = self.m.base_env()
+        self.assertNotIn('XDG_RUNTIME_DIR', env)
+
+    def test_doctor_reports_runtime_dir(self):
+        import contextlib, io, json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.m.doctor(as_json=True)
+        names = [c['name'] for c in json.loads(buf.getvalue())['checks']]
+        self.assertIn('runtime dir', names)

@@ -1,6 +1,6 @@
 //! Capability checks: doctor and probe.
 
-use crate::cfg::Config;
+use crate::cfg::{self, Config};
 use crate::json::Value;
 use crate::proc;
 use std::path::Path;
@@ -71,6 +71,22 @@ pub fn doctor(cfg: &Config, as_json: bool) -> i32 {
             "explorer.exe".into(),
             detail.into(),
         ));
+    }
+    {
+        use std::os::unix::fs::MetadataExt;
+        match cfg::runtime_dir() {
+            Ok(path) => {
+                let mode = std::fs::symlink_metadata(&path)
+                    .map(|m| m.mode() & 0o777)
+                    .unwrap_or(0);
+                add(
+                    "runtime dir",
+                    mode == 0o700,
+                    format!("{} mode {:o}", path.display(), mode),
+                );
+            }
+            Err(e) => add("runtime dir", false, e.to_string()),
+        }
     }
     for tool in [
         "ffmpeg",

@@ -71,7 +71,7 @@ fn spawn_quiet(program: &str, args: &[&str], env: &[(String, String)]) -> std::i
 /// Start the display when it is down. Returns the child id when this
 /// call started a server, or None when the display was already up.
 pub fn ensure_display(cfg: &Config, dual: bool) -> Result<Option<u32>, String> {
-    let _ = runtime_dir();
+    runtime_dir().map_err(|e| format!("runtime dir: {}", e))?;
     if display_up(cfg) {
         return Ok(None);
     }

@@ -22,31 +22,65 @@ pub struct Config {
 /// and is not a symlink. Otherwise create $TMPDIR/winrun-<uid>
 /// with mode 0700. A fixed shared path would let another account
 /// plant sockets there first.
-pub fn runtime_dir() -> PathBuf {
+pub fn runtime_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let uid = libc_getuid();
-    if let Ok(cand) = std::env::var("XDG_RUNTIME_DIR") {
-        let p = PathBuf::from(&cand);
-        if p.is_dir() && !p.is_symlink() {
-            if let Ok(m) = std::fs::metadata(&p) {
-                if m.uid() == uid {
-                    return p;
-                }
+    if let Some(cand) = std::env::var_os("XDG_RUNTIME_DIR") {
+        if !cand.is_empty() {
+            let p = PathBuf::from(cand);
+            if is_private_dir(&p, uid) {
+                return Ok(p);
             }
         }
     }
     let base = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_string());
     let path = PathBuf::from(base).join(format!("winrun-{}", uid));
-    if path.is_symlink() {
-        return path;
+    // symlink_metadata below rejects a symlink planted at this path. Creating
+    // the directory first would follow it.
+    if std::fs::symlink_metadata(&path)
+        .map(|m| m.is_symlink())
+        .unwrap_or(false)
+    {
+        return Err(std::io::Error::other(format!(
+            "{} is a symlink, refusing to use it as runtime dir",
+            path.display()
+        )));
     }
-    let _ = std::fs::create_dir_all(&path);
-    if let Ok(m) = std::fs::metadata(&path) {
-        if m.uid() == uid && m.mode() & 0o777 != 0o700 {
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
-        }
+    std::fs::create_dir_all(&path)?;
+    let md = std::fs::symlink_metadata(&path)?;
+    if !md.is_dir() {
+        return Err(std::io::Error::other(format!(
+            "{} is not a directory",
+            path.display()
+        )));
     }
-    path
+    if md.uid() != uid {
+        return Err(std::io::Error::other(format!(
+            "{} is owned by uid {}, expected {}",
+            path.display(),
+            md.uid(),
+            uid
+        )));
+    }
+    if md.permissions().mode() & 0o777 != 0o700 {
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))?;
+    }
+    if !is_private_dir(&path, uid) {
+        return Err(std::io::Error::other(format!(
+            "{} is not private after chmod",
+            path.display()
+        )));
+    }
+    Ok(path)
+}
+
+/// True when the path is a real directory, owned by `uid`, mode 0700.
+fn is_private_dir(path: &Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::symlink_metadata(path) {
+        Ok(md) => md.is_dir() && md.uid() == uid && md.mode() & 0o077 == 0,
+        Err(_) => false,
+    }
 }
 
 fn libc_getuid() -> u32 {
@@ -185,6 +219,16 @@ impl Config {
             .filter(|(k, _)| !k.to_lowercase().contains("proxy"))
             .collect();
         let threads = std::env::var("WINAPP_THREADS").unwrap_or_else(|_| "1".to_string());
+        // A runtime directory that cannot be made private is left unset:
+        // Wine then uses its own per-user default. Never point Wine at a
+        // directory other accounts can write to.
+        let rdir = match runtime_dir() {
+            Ok(p) => p.to_string_lossy().to_string(),
+            Err(e) => {
+                eprintln!("winrun: runtime dir: {}", e);
+                String::new()
+            }
+        };
         let pairs = [
             ("WINEPREFIX", self.prefix.to_string_lossy().to_string()),
             ("WINEARCH", "win64".to_string()),
@@ -192,10 +236,7 @@ impl Config {
             ("WINEDLLOVERRIDES", self.dll_overrides.clone()),
             ("WINEDEBUG", "-all".to_string()),
             ("LIBGL_ALWAYS_SOFTWARE", "1".to_string()),
-            (
-                "XDG_RUNTIME_DIR",
-                runtime_dir().to_string_lossy().to_string(),
-            ),
+            ("XDG_RUNTIME_DIR", rdir),
             ("LP_NUM_THREADS", threads.clone()),
             ("OMP_NUM_THREADS", threads.clone()),
             ("OPENBLAS_NUM_THREADS", threads.clone()),
@@ -206,6 +247,9 @@ impl Config {
         ];
         for (k, v) in pairs {
             env.retain(|(key, _)| key != k);
+            if v.is_empty() {
+                continue;
+            }
             env.push((k.to_string(), v));
         }
         // Wine sync: fsync by default on kernels with futex2 waitv
@@ -223,7 +267,6 @@ impl Config {
         if Path::new(&self.vulkan_icd).exists() {
             env.push(("VK_ICD_FILENAMES".to_string(), self.vulkan_icd.clone()));
         }
-        let _ = runtime_dir();
         env
     }
 
@@ -298,5 +341,39 @@ mod tests {
         std::fs::write(dir.join("config/default.json"), r#"{"display": ":99"}"#).unwrap();
         assert!(Config::load_from(&dir).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn runtime_dir_rejects_loose_env_and_planted_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let uid = libc_getuid();
+        let base = std::env::temp_dir().join(format!("winapp-rt-{}", std::process::id()));
+        std::fs::remove_dir_all(&base).ok();
+        std::fs::create_dir_all(&base).unwrap();
+
+        // A directory owned by the user but writable by others must not
+        // become XDG_RUNTIME_DIR: another account can drop a socket in it.
+        let loose = base.join("loose");
+        std::fs::create_dir_all(&loose).unwrap();
+        std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o777)).unwrap();
+        std::env::set_var("XDG_RUNTIME_DIR", &loose);
+        std::env::set_var("TMPDIR", &base);
+        let dir = runtime_dir().unwrap();
+        assert_eq!(dir, base.join(format!("winrun-{}", uid)));
+        let mode = std::fs::symlink_metadata(&dir)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
+
+        // A symlink planted at the fallback path must fail, not be used.
+        std::fs::remove_dir_all(&dir).unwrap();
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+        assert!(runtime_dir().is_err());
+
+        std::fs::remove_dir_all(&base).ok();
     }
 }

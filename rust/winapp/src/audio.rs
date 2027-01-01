@@ -7,8 +7,9 @@ use std::time::Duration;
 
 pub fn ensure_audio(cfg: &Config) -> Result<(), String> {
     let env = cfg.base_env();
-    let marker = runtime_dir().join("winapp-audio-ready");
-    let sock = runtime_dir().join("pulse/native");
+    let dir = runtime_dir().map_err(|e| format!("runtime dir: {}", e))?;
+    let marker = dir.join("winapp-audio-ready");
+    let sock = dir.join("pulse/native");
 
     // Fast path: a marker newer than the Pulse socket means a previous
     // run already created war_speaker and war_mic and set the defaults.
