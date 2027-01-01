@@ -134,10 +134,14 @@ mod tests {
     use crate::cfg::Config;
 
     fn cfg_for(display: &str) -> Config {
+        // Unique per call: both tests use :77 and run in parallel.
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "winapp-disp-{}-{}",
+            "winapp-disp-{}-{}-{}",
             std::process::id(),
-            display.replace(':', "")
+            display.replace(':', ""),
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(dir.join("config")).unwrap();
         std::fs::write(
