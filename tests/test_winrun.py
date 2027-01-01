@@ -289,3 +289,59 @@ class RuntimeDirTest(unittest.TestCase):
             self.m.doctor(as_json=True)
         names = [c['name'] for c in json.loads(buf.getvalue())['checks']]
         self.assertIn('runtime dir', names)
+
+class InstanceLockTest(unittest.TestCase):
+    """Satu instance per runtime dir. Dua instance berbagi display,
+    port proxy, dan prefix, jadi yang kedua harus ditolak."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def setUp(self):
+        import tempfile
+        self.rt = tempfile.mkdtemp(prefix='winrun-lock-')
+        os.chmod(self.rt, 0o700)
+        self.lock = os.path.join(self.rt, 'instance.lock')
+        self.env = mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': self.rt})
+        self.env.start()
+        os.environ.pop('WINRUN_PARALLEL', None)
+
+    def tearDown(self):
+        self.env.stop()
+        os.environ.pop('WINRUN_PARALLEL', None)
+        shutil.rmtree(self.rt, ignore_errors=True)
+
+    def test_second_instance_is_refused(self):
+        held = self.m.lock_instance('run')
+        self.assertEqual(held, self.lock)
+        with self.assertRaises(SystemExit) as ctx:
+            self.m.lock_instance('capture')
+        self.assertIn('another instance is running', str(ctx.exception))
+        self.m.release_instance(held)
+        self.assertFalse(os.path.exists(self.lock))
+
+    def test_stale_record_is_replaced(self):
+        # Pid yang tidak ada: proses sebelumnya mati tanpa menghapus berkas.
+        with open(self.lock, 'w') as fh:
+            fh.write('999999 1 run\n')
+        held = self.m.lock_instance('capture')
+        with open(self.lock) as fh:
+            self.assertTrue(fh.read().startswith('%d ' % os.getpid()))
+        self.m.release_instance(held)
+
+    def test_record_from_rust_launcher_is_honoured(self):
+        # Format berkas sama dengan peluncur Rust: pid, start, perintah.
+        # Rekaman milik proses hidup, jadi instance ini harus ditolak.
+        start = self.m._proc_start(os.getpid())
+        with open(self.lock, 'w') as fh:
+            fh.write('%d %d run\n' % (os.getpid(), start))
+        with self.assertRaises(SystemExit) as ctx:
+            self.m.lock_instance('capture')
+        self.assertIn('another instance is running', str(ctx.exception))
+
+    def test_parallel_env_skips_the_lock(self):
+        os.environ['WINRUN_PARALLEL'] = '1'
+        self.assertIsNone(self.m.lock_instance('run'))
+        self.assertFalse(os.path.exists(self.lock))
+

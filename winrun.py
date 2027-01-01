@@ -534,7 +534,70 @@ def probe(as_json=False):
         print(f'probe {len(rows)} rows; virtual and software paths are not real hardware')
     return 0
 
-def main(argv):
+def _proc_start(pid):
+    """Field 22 of /proc/<pid>/stat: start time in clock ticks since boot."""
+    try:
+        with open(f'/proc/{pid}/stat', 'rb') as fh:
+            text = fh.read().decode('ascii', 'replace')
+    except OSError:
+        return None
+    fields = text.rsplit(')', 1)[-1].split()
+    try:
+        return int(fields[19])
+    except (IndexError, ValueError):
+        return None
+
+def lock_instance(cmd):
+    """One process per runtime dir, same record format as the Rust launcher.
+
+    Two instances shared the display, the proxy port, and the prefix.
+    The record holds pid and start time, so a recycled pid does not
+    count as a live owner. Returns the lock path, or None when
+    WINRUN_PARALLEL is set.
+    """
+    if os.environ.get('WINRUN_PARALLEL'):
+        return None
+    path = os.path.join(runtime_dir(), 'instance.lock')
+    me = os.getpid()
+    body = f'{me} {_proc_start(me) or 0} {cmd}\n'
+    for _ in range(3):
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            try:
+                with open(path) as fh:
+                    parts = fh.read().split()
+            except OSError:
+                parts = []
+            try:
+                pid, start = int(parts[0]), int(parts[1])
+            except (IndexError, ValueError):
+                pid, start = 0, 0
+            owner = parts[2] if len(parts) > 2 else 'unknown'
+            if pid and start and _proc_start(pid) == start:
+                raise SystemExit(
+                    f'winrun: another instance is running (pid {pid}, '
+                    f'command {owner}). Stop it first: winrun stop. '
+                    'Parallel runs: set WINRUN_PARALLEL=1')
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            continue
+        with os.fdopen(fd, 'w') as fh:
+            fh.write(body)
+        return path
+    raise SystemExit('winrun: instance lock: could not take the lock')
+
+def release_instance(path):
+    if not path:
+        return
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+def _main(argv):
     import subprocess
     if argv and argv[0] in ('--version', 'version'):
         print('winrun-lab 0.1.0'); return 0
@@ -614,6 +677,17 @@ def main(argv):
     print('unknown command:', cmd, file=sys.stderr)
     print(__doc__, file=sys.stderr)
     return 2
+
+GUARDED = ('setup', 'run', 'services', 'capture', 'vcapture')
+
+def main(argv):
+    # stop stays unlocked: it is the way out when an instance holds the lock.
+    cmd = argv[0] if argv else ''
+    lock = lock_instance(cmd) if cmd in GUARDED else None
+    try:
+        return _main(argv)
+    finally:
+        release_instance(lock)
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
