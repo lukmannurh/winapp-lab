@@ -1,0 +1,145 @@
+//! Single entry point for Windows App Lab.
+
+use winapp::{audio, capture, cfg, display, doctor, launch, proxy, setup};
+
+use std::process::Command;
+
+const DOC: &str = "Single entry point for Windows App Lab.
+
+Commands:
+  winrun setup [args]      one-command setup: system tools, pinned Wine,
+                           isolated prefix, doctor
+  winrun doctor            check package, tools, hardware, services
+  winrun run <exe> [args]  run a Windows app in the test prefix
+  winrun services audio    start PipeWire virtual speaker and microphone
+  winrun services display  start Xvfb, or Xorg dummy dual display with --dual
+  winrun probe             light capability matrix, starts no service
+  winrun capture <out.mp4> [seconds]
+  winrun vcapture [--frames N] [--fps N] [--out frames.jsonl]
+                           record the virtual display from the Linux side
+                           with FFmpeg x11grab (fallback, not DXGI or WGC)
+  winrun proxy             local proxy bridge for Wine, port 18080
+  winrun stop              stop the Wine server for this prefix
+
+Wine is not Windows. Results prove Wine and substitute services only.";
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    std::process::exit(run(&argv));
+}
+
+fn run(argv: &[String]) -> i32 {
+    let cmd = match argv.first() {
+        None => {
+            println!("{}", DOC);
+            return 0;
+        }
+        Some(c) => c.as_str(),
+    };
+    if cmd == "-h" || cmd == "--help" || cmd == "help" {
+        println!("{}", DOC);
+        return 0;
+    }
+    let rest: Vec<String> = argv[1..].to_vec();
+
+    // The proxy bridge needs no project config: it reads https_proxy.
+    if cmd == "proxy" {
+        return match proxy::serve() {
+            Ok(()) => 0,
+            Err(message) => {
+                eprintln!("{}", message);
+                1
+            }
+        };
+    }
+
+    let cfg = match cfg::Config::load() {
+        Ok(c) => c,
+        Err(message) => {
+            eprintln!("winrun: {}", message);
+            return 2;
+        }
+    };
+
+    match cmd {
+        "setup" => setup::run(&cfg, &rest),
+        "doctor" => doctor::doctor(&cfg),
+        "probe" => doctor::probe(&cfg),
+        "run" => {
+            let exe = match rest.first() {
+                Some(e) => e,
+                None => {
+                    eprintln!("winrun run <exe> [args]");
+                    return 2;
+                }
+            };
+            let exe_path = std::path::absolute(exe).unwrap_or_else(|_| exe.into());
+            launch::run_app(&cfg, &exe_path, &rest[1..])
+        }
+        "services" => match rest.first().map(|s| s.as_str()) {
+            Some("audio") => match audio::ensure_audio(&cfg) {
+                Ok(()) => {
+                    println!("virtual audio ready: war_speaker and war_mic");
+                    0
+                }
+                Err(message) => {
+                    eprintln!("winrun: {}", message);
+                    1
+                }
+            },
+            Some("display") => {
+                let dual = rest.iter().any(|a| a == "--dual");
+                match display::ensure_display(&cfg, dual) {
+                    Ok(_) => {
+                        println!("display ready on {}", cfg.display);
+                        0
+                    }
+                    Err(message) => {
+                        eprintln!("winrun: {}", message);
+                        1
+                    }
+                }
+            }
+            _ => {
+                eprintln!("winrun services audio|display [--dual]");
+                2
+            }
+        },
+        "capture" => {
+            let out = match rest.first() {
+                Some(o) => o,
+                None => {
+                    eprintln!("winrun capture <out.mp4> [seconds]");
+                    return 2;
+                }
+            };
+            let seconds_text = rest.get(1).cloned().unwrap_or_else(|| "3".to_string());
+            let seconds: u32 = match seconds_text.parse() {
+                Ok(s) if (1..=60).contains(&s) => s,
+                _ => {
+                    eprintln!("winrun capture: seconds must be 1 to 60");
+                    return 2;
+                }
+            };
+            let _ = display::ensure_display(&cfg, false);
+            capture::capture_mp4(&cfg, std::path::Path::new(out), seconds)
+        }
+        "vcapture" => capture::vcapture(&cfg, &rest),
+        "stop" => {
+            let env = cfg.base_env();
+            let mut cmd = Command::new(&cfg.wineserver);
+            cmd.arg("-k");
+            for (k, v) in &env {
+                cmd.env(k, v);
+            }
+            cmd.output().ok();
+            println!("wine server stopped");
+            0
+        }
+        other => {
+            eprintln!("unknown command: {}", other);
+            eprintln!("{}", DOC);
+            2
+        }
+    }
+}

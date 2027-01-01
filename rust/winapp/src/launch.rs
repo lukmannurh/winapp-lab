@@ -1,0 +1,275 @@
+//! App launch: launcher flags, virtual services, and process handover.
+
+use crate::audio;
+use crate::cfg::Config;
+use crate::display;
+use crate::proc;
+use crate::proxy;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+pub fn delay_seconds(args: &[String]) -> Option<u32> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--delay" {
+            return args.get(i + 1).and_then(|v| v.parse::<u32>().ok());
+        }
+        if let Some(v) = a.strip_prefix("--delay=") {
+            return v.parse::<u32>().ok();
+        }
+        i += 1;
+    }
+    None
+}
+
+/// True when every --delay value is an integer from 0 to 60.
+pub fn validate_delay(args: &[String]) -> Result<(), String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--delay" || a.starts_with("--delay=") {
+            let value = if a == "--delay" {
+                match args.get(i + 1) {
+                    Some(v) => v.clone(),
+                    None => return Err("--delay needs a value in seconds".to_string()),
+                }
+            } else {
+                a.split_once('=')
+                    .map(|(_, v)| v.to_string())
+                    .unwrap_or_default()
+            };
+            match value.parse::<u32>() {
+                Ok(n) if n <= 60 => {}
+                _ => {
+                    return Err(format!(
+                        "--delay must be an integer from 0 to 60, got: {}",
+                        value
+                    ))
+                }
+            }
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
+/// True when --toast has a title and a body.
+pub fn validate_toast(args: &[String]) -> Result<(), String> {
+    match args.iter().position(|a| a == "--toast") {
+        None => Ok(()),
+        Some(i) => {
+            let title = args.get(i + 1).map(|s| !s.is_empty()).unwrap_or(false);
+            let body = args.get(i + 2).map(|s| !s.is_empty()).unwrap_or(false);
+            if title && body {
+                Ok(())
+            } else {
+                Err("--toast needs a title and a body".to_string())
+            }
+        }
+    }
+}
+
+/// Remove the flags that belong to the launcher. A Windows app must
+/// never see them.
+pub fn strip_launcher_flags(args: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = &args[i];
+        if a == "--dual" || a == "--audio" || a == "--no-display" {
+            i += 1;
+        } else if a == "--toast" {
+            i += 3;
+        } else if a == "--delay" {
+            i += 2;
+        } else if a.starts_with("--delay=") {
+            i += 1;
+        } else {
+            out.push(a.clone());
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn toast_forward(args: &[String]) {
+    let i = match args.iter().position(|a| a == "--toast") {
+        Some(i) => i,
+        None => return,
+    };
+    let title = args.get(i + 1).cloned().unwrap_or_default();
+    let body = args.get(i + 2).cloned().unwrap_or_default();
+    if !title.is_empty() && proc::which("notify-send").is_some() {
+        proc::run("notify-send", &[&title, &body]).ok();
+    }
+}
+
+pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
+    if let Err(message) = validate_delay(args).and_then(|_| validate_toast(args)) {
+        eprintln!("winrun: {}", message);
+        return 2;
+    }
+    let has_any = |set: &[&str]| args.iter().any(|a| set.contains(&a.as_str()));
+    let cli_only = has_any(&["--version", "--help", "-h"]);
+
+    // Background work that needs no window can skip the virtual display
+    // and save its memory. Opt in per run:
+    //   winrun run App.exe --no-display -b ...
+    let no_display = has_any(&["--no-display"])
+        || std::env::var("WINAPP_NO_DISPLAY")
+            .map(|v| v == "1")
+            .unwrap_or(false);
+    let need_audio = args.iter().any(|a| {
+        a.starts_with("--record") || a.starts_with("--self-check") || a.starts_with("--encode")
+    }) || has_any(&["--audio"]);
+
+    if !cli_only && !no_display {
+        if let Err(e) = display::ensure_display(cfg, has_any(&["--dual"])) {
+            eprintln!("winrun: {}", e);
+            return 1;
+        }
+    }
+    if need_audio {
+        if let Err(e) = audio::ensure_audio(cfg) {
+            eprintln!("winrun: {}", e);
+        }
+    }
+    if has_any(&["--check-update"]) {
+        proxy::ensure_proxy();
+    }
+    toast_forward(args);
+
+    let wait_s = delay_seconds(args);
+    let forwarded = strip_launcher_flags(args);
+    if let Some(seconds) = wait_s {
+        if seconds > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(seconds as u64));
+        }
+    }
+
+    let mut env = cfg.base_env();
+
+    // Vulkan compat layer: hides VK_KHR_maintenance4, whose
+    // vkGetDeviceBufferMemoryRequirementsKHR crashes in Wine's unix
+    // call. Auto for blender.exe, opt in with WINAPP_VULKAN_COMPAT=1.
+    let exe_name = exe
+        .file_name()
+        .map(|s| s.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let layer_dir = cfg.root.join("services");
+    let wants_layer = std::env::var("WINAPP_VULKAN_COMPAT")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+        || exe_name == "blender.exe";
+    if wants_layer && layer_dir.join("libvk_compat.so").exists() {
+        env.retain(|(k, _)| k != "VK_ADD_LAYER_PATH" && k != "VK_INSTANCE_LAYERS");
+        env.push((
+            "VK_ADD_LAYER_PATH".to_string(),
+            layer_dir.to_string_lossy().to_string(),
+        ));
+        env.push((
+            "VK_INSTANCE_LAYERS".to_string(),
+            "VK_LAYER_WINAPP_compat".to_string(),
+        ));
+    }
+    if no_display {
+        env.retain(|(k, _)| k != "DISPLAY");
+        env.push(("DISPLAY".to_string(), String::new()));
+    }
+
+    let wine = cfg.wine.to_string_lossy().to_string();
+    let mut cmd = Command::new(&wine);
+    cmd.arg(exe);
+    cmd.args(&forwarded);
+    for (k, v) in &env {
+        cmd.env(k, v);
+    }
+    cmd.stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    // No forced nice level: an app under test must not run at the
+    // lowest priority while plain Wine runs at normal priority. Set
+    // WINAPP_NICE=19 to be polite on a shared machine.
+    let nice = std::env::var("WINAPP_NICE").unwrap_or_default();
+    if nice.parse::<i32>().is_ok() {
+        let mut wrapped = Command::new("nice");
+        wrapped
+            .arg("-n")
+            .arg(&nice)
+            .arg(&wine)
+            .arg(exe)
+            .args(&forwarded);
+        for (k, v) in &env {
+            wrapped.env(k, v);
+        }
+        wrapped.stdin(Stdio::inherit());
+        let err = wrapped.exec();
+        eprintln!("winrun: cannot start nice: {}", err);
+        return 1;
+    }
+
+    // Replace this process with Wine. The launcher leaves memory and
+    // the exit code is Wine's own.
+    let err = cmd.exec();
+    eprintln!("winrun: cannot start {}: {}", wine, err);
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(args: &[&str]) -> Vec<String> {
+        args.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn reads_both_delay_forms() {
+        assert_eq!(delay_seconds(&v(&["-b", "--delay", "5"])), Some(5));
+        assert_eq!(delay_seconds(&v(&["--delay=7"])), Some(7));
+        assert_eq!(delay_seconds(&v(&["-b"])), None);
+    }
+
+    #[test]
+    fn rejects_bad_delay_values() {
+        assert!(validate_delay(&v(&["--delay", "61"])).is_err());
+        assert!(validate_delay(&v(&["--delay", "abc"])).is_err());
+        assert!(validate_delay(&v(&["--delay"])).is_err());
+        assert!(validate_delay(&v(&["--delay", "0"])).is_ok());
+        assert!(validate_delay(&v(&["--delay=60"])).is_ok());
+    }
+
+    #[test]
+    fn requires_toast_title_and_body() {
+        assert!(validate_toast(&v(&["--toast", "T", "B"])).is_ok());
+        assert!(validate_toast(&v(&["--toast", "T"])).is_err());
+        assert!(validate_toast(&v(&["--toast", "", "B"])).is_err());
+        assert!(validate_toast(&v(&["-b"])).is_ok());
+    }
+
+    #[test]
+    fn strips_every_launcher_flag() {
+        let args = v(&[
+            "--delay",
+            "999",
+            "--toast",
+            "Judul",
+            "Isi",
+            "--dual",
+            "--audio",
+            "-b",
+            "file.blend",
+            "--delay=3",
+        ]);
+        assert_eq!(strip_launcher_flags(&args), v(&["-b", "file.blend"]));
+    }
+
+    #[test]
+    fn keeps_app_flags_that_look_alike() {
+        let args = v(&["--toastmaster", "x", "--delayish"]);
+        assert_eq!(strip_launcher_flags(&args), args);
+    }
+}

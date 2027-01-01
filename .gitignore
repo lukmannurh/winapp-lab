@@ -18,3 +18,5 @@ services/VkLayer_winapp_compat.json
 services/wlab-capture
 services/capture-rs/target/
 .build/
+.build-check/
+target/

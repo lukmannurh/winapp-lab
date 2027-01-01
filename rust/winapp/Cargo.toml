@@ -1,0 +1,12 @@
+[package]
+name = "winapp"
+version = "0.1.0"
+edition = "2021"
+description = "Windows App Lab launcher and setup, single binary"
+license = "MIT"
+
+[[bin]]
+name = "winrun"
+path = "src/main.rs"
+
+[dependencies]
