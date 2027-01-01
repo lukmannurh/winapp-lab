@@ -386,7 +386,14 @@ fn ffmpeg_pipe(cfg: &Config, w: usize, h: usize, frames: usize, fps: usize, out:
             _ => prev = Some(buf.clone()),
         }
     }
-    writer.flush().ok();
+    if let Err(e) = writer.flush() {
+        eprintln!("vcapture: cannot flush output: {}", e);
+        drop(writer);
+        drop(stdout);
+        let _ = child.kill();
+        let _ = child.wait();
+        return 1;
+    }
     drop(writer);
     drop(stdout);
     proc::wait_until(

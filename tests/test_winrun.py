@@ -8,6 +8,7 @@ import importlib.util
 import os
 import shutil
 import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -42,6 +43,12 @@ class LauncherFlagTest(unittest.TestCase):
         self.assertTrue(self.m.validate_delay(['--delay=60']))
         self.assertFalse(self.m.validate_delay(['--delay=61']))
         self.assertFalse(self.m.validate_delay(['--delay']))
+
+    def test_delay_rejects_non_ascii_digits(self):
+        # int('²') raises ValueError although str.isdigit() is true.
+        self.assertFalse(self.m.validate_delay(['--delay', '²']))
+        self.assertFalse(self.m.validate_delay(['--delay', '٣']))
+        self.assertFalse(self.m.validate_delay(['--delay', '3٣']))
 
     def test_delay_value_read(self):
         self.assertEqual(self.m.delay_seconds(['--delay', '5']), 5)
@@ -174,3 +181,15 @@ class JsonOutputTest(unittest.TestCase):
     def test_bad_json_flag_rejected(self):
         self.assertEqual(self.m.main(['doctor', '--bogus']), 2)
         self.assertEqual(self.m.main(['probe', 'x']), 2)
+
+
+class MissingWineTest(unittest.TestCase):
+    def test_missing_wine_gives_hint_without_traceback(self):
+        env = dict(os.environ, WINRUN_WINE='/nonexistent/wine')
+        r = subprocess.run(
+            [sys.executable, '-S', os.path.join(ROOT, 'winrun'), 'run',
+             '--no-display', '/tmp/x.exe', '--delay', '0'],
+            capture_output=True, text=True, env=env, cwd=ROOT, timeout=60)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('Wine belum terpasang', r.stderr)
+        self.assertNotIn('Traceback', r.stderr)
