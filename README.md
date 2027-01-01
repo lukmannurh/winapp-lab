@@ -267,6 +267,38 @@ apps/     reports/      local test apps and results, not in git
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the service layout.
 
+## Rust port
+
+The entry point, the services, the harness, and the setup script now have a
+Rust implementation in `rust/`. It uses the standard library only: no crate
+download, no network at build time, and no license risk. The Python files
+remain in place as reference.
+
+```sh
+cargo build --offline --release        # winrun, wine-harness, wlab-capture
+cargo test --offline --workspace       # 50 unit tests, no Wine, no display
+```
+
+| Binary | Replaces | Commands |
+| --- | --- | --- |
+| `winrun` | `winrun`, `setup.py`, `services/proxy_bridge.py`, `services/vcapture.py` | `setup`, `doctor`, `run`, `services audio`, `services display`, `probe`, `capture`, `vcapture`, `proxy`, `stop` |
+| `wine-harness` | `harness/wine_harness.py`, `harness/setup_wine.py`, `harness/ffmpeg_backend.py` | `setup-wine`, `backend <op>`, `run --spec` |
+| `wlab-capture` | `services/vcapture.c` | native MIT-SHM capture |
+
+`wine-harness run --spec spec.json` runs counted scenarios: `cli`, `gui`,
+`click`, `type`, and `shot`. Each result records its evidence level: Wine,
+substitute backend, or untestable on this machine. A live process alone is
+not a pass. The screenshot must hold a real PNG header at the expected size.
+
+`wine-harness backend` records the virtual screen, probes the file, takes a
+preview frame, trims, resizes, exports WebM or GIF, and edits photos. It
+refuses to overwrite its own input, and it refuses odd pixel sizes for
+`yuv420p`.
+
+`wine-harness setup-wine` downloads a portable Wine, verifies the SHA-256
+before extraction, rejects unsafe archive member names and links, then runs
+`wine --version`.
+
 ## Documentation
 
 - [Setup](docs/SETUP.md)
