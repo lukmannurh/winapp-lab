@@ -29,7 +29,7 @@ cd winrun-lab
 ```
 
 Proven on this machine, 1 January 2027: Blender 5.3.1 GUI on OpenGL
-and Vulkan, Luke Capture, Notepad++, SumatraPDF, and PuTTY Plink.
+and Vulkan, Notepad++, SumatraPDF, Everything, and PuTTY Plink.
 About 674 MB installed, 380 MB in the slim profile. Renamed from
 `winapp-lab` so it is not confused with WinApps or WinAppDriver; the
 command was always `winrun`. If this saves you a Windows machine,
@@ -61,7 +61,7 @@ this Linux machine on 1 January 2027. Full scenario detail is under
 | --- | --- | --- | --- |
 | Setup and services | One command, about 674 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Manual testing on that PC |
 | Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time 8.5 to 9.3 s. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time 8.0 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
-| Luke Capture, Notepad++, SumatraPDF, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Apps run natively |
+| Notepad++, SumatraPDF, Everything, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Apps run natively |
 
 Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
 9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
@@ -69,9 +69,7 @@ card, or KVM), interleaved runs so load drift hits both sides: the
 lab is Wine plus ready test services, so a bare start cannot beat
 plain Wine, and the gap is now just the launcher. `winrun --help`
 takes about 56 ms. A small CLI app (`hostname.exe`) starts in about
-0.10 s in the lab against 0.07 s in plain Wine. Luke Capture
-`--version` takes about 2.25 s against 2.15 s; that time is the app
-itself, not Wine. Where the lab is faster is time to a usable test:
+0.10 s in the lab against 0.07 s in plain Wine. Where the lab is faster is time to a usable test:
 one setup command at about 674 MB installed against about 1.15 GB,
 virtual display and audio already wired, a Vulkan GUI that runs
 instead of exiting, and capture at about 0.22 ms per frame. The
@@ -228,9 +226,22 @@ against plain Wine. Blender published requirements give the Windows PC context.
 
 Blender 5.3.1 GUI in the lab, captured from the virtual display.
 
+![Notepad++ editing a text file in the lab on the virtual display](assets/notepadpp.webp)
+
+Notepad++ with a text file open in the lab, captured from the virtual display.
+
+![SumatraPDF showing page 1 of 1 in the lab on the virtual display](assets/sumatrapdf.webp)
+
+SumatraPDF with a one-page PDF open in the lab, page 1 of 1.
+
+![Everything search window in the lab on the virtual display](assets/everything.webp)
+
+Everything search window in the lab, typed query visible. The Wine
+prefix has no NTFS index, so the result list stays empty.
+
 | App | Version | Test | Result |
 | --- | --- | --- | --- |
-| Luke Capture | 2.0.0-rc.15 | `--version`, then `--self-check`: PNG, JPG, and WebP round-trips, monitor detection, complete ID/EN text | Pass |
+| Everything | 1.4.1.1032 x64 portable | GUI opened, typed search query visible in the search box, screenshot-verified; no NTFS index in the Wine prefix, so no results | Pass |
 | Notepad++ | 8.9.9.1 portable x64 | GUI opened a text file, content visible in a display screenshot | Pass |
 | SumatraPDF | 3.5.2 64-bit portable | GUI opened a one-page PDF, page 1 of 1 visible in a display screenshot | Pass |
 | PuTTY Plink | 0.85 64-bit | `plink -V` printed the release and build platform | Pass |
@@ -269,8 +280,8 @@ evidence. It ran the 963 MB app on a shared Linux machine with no
 GPU and about 0.7 GB peak RSS for the render.
 
 Retested 1 January 2027 after the capture merge, same five apps, one
-at a time: doctor 9 of 9, Luke Capture `--version` and `--self-check`
-pass at 48 MB peak RSS, Notepad++ and SumatraPDF GUI screenshots pass,
+at a time: doctor 9 of 9, Notepad++ and SumatraPDF GUI screenshots pass,
+Everything GUI screenshot passes,
 Plink 0.85 prints its release, Blender `--version` passes, the Cycles
 render above repeats at 687 MB peak RSS (33.3 s wall on a loaded
 machine including first denoising-kernel load, 7.16 s inside Blender),

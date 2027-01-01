@@ -37,7 +37,7 @@ Context: measured figures are the Linux test environment and the app workload na
 - Virtual audio became the default sink and source. A 440 Hz loopback tone recorded at -18.1 dB maximum volume.
 - `winrun capture` recorded 10 frames at 1024x600 in one second.
 - Prefix dedupe, 1 Jan 2027: 754 prefix files hash-identical to the runtime, hardlinked, 305 MB saved. Runtime plus prefix unique disk fell from 1,150 MB to 843 MB before the header and static-library trim; with that trim the installed total is about 674 MB, and about 380 MB with `--slim`.
-- Luke Capture `--version` passed in the deduped prefix. GUI Notepad tree measured about 25 MB PSS for Wine plus 35 to 51 MB PSS for Xvfb at 1024x600.
+- GUI Notepad++ tree measured about 25 MB PSS for Wine plus 35 to 51 MB PSS for Xvfb at 1024x600.
 
 ## Failing evidence
 
