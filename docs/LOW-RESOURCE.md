@@ -20,7 +20,8 @@ The target is a Linux machine without a GPU, with about 512 MB RAM for light app
 - Display resolution can be lowered with `WINAPP_RESOLUTION=1024x600`.
 - Xvfb does not listen on TCP.
 - Wine debug output stays off.
-- Apps run with `nice -n 19`.
+- Apps run at normal priority. Set `WINAPP_NICE=19` to be polite on a shared machine.
+- The launcher starts in about 56 ms (`winrun --help`, measured 1 Jan 2027): lazy imports, no `json` import on the run path, `-S` shebang. Audio setup is skipped when a marker newer than the Pulse socket proves a previous run already created the virtual devices.
 - Setup skips Wine C headers, man pages, and static `.a` libraries, about 172 MB no test app loads.
 - Setup hardlinks the prefix DLL copies to the identical runtime files. Measured 1 Jan 2027: 754 files, 305 MB saved, hash-identical before linking.
 - `./setup.sh --slim` also drops the 32-bit DLL set (about 294 MB) for 64-bit apps only.

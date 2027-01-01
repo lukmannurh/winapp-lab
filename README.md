@@ -45,11 +45,24 @@ this Linux machine on 1 January 2027. Full scenario detail is under
 | Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time 8.5 to 9.3 s. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time 8.0 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
 | Luke Capture, Notepad++, SumatraPDF, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Apps run natively |
 
-Against plain Wine, the lab advantage is disk, setup, services, and
-evidence, not raw app start speed. It uses about 674 MB against
-about 1.15 GB because setup trims unused Wine files and hardlinks
-identical prefix DLLs. The launcher replaces itself with Wine, so it
-holds no RAM while the app runs.
+Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
+9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
+card, or KVM), interleaved runs so load drift hits both sides: the
+lab is Wine plus ready test services, so a bare start cannot beat
+plain Wine, and the gap is now just the launcher. `winrun --help`
+takes about 56 ms. A small CLI app (`hostname.exe`) starts in about
+0.10 s in the lab against 0.07 s in plain Wine. Luke Capture
+`--version` takes about 2.25 s against 2.15 s; that time is the app
+itself, not Wine. Where the lab is faster is time to a usable test:
+one setup command at about 674 MB installed against about 1.15 GB,
+virtual display and audio already wired, a Vulkan GUI that runs
+instead of exiting, and capture at about 0.22 ms per frame. The
+launcher replaces itself with Wine, so it holds no RAM while the
+app runs. Apps run at normal priority; set `WINAPP_NICE=19` on a
+shared machine to be polite. One software-render thread stays the
+default because it measured fastest here: lavapipe `vkcube` at
+1920x1080 ran about 87 fps with one thread against about 70 fps
+with two or four on this CPU quota.
 
 Against a real Windows PC, the advantage is place: the agent tests
 on its Linux machine, with no second machine. The goal is repeatable

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -S
 """Single entry point for Windows App Lab.
 
 Commands:
@@ -17,10 +17,32 @@ Commands:
 
 Wine is not Windows. Results prove Wine and substitute services only.
 """
-import json, os, shutil, subprocess, sys, time
+import os, re, sys, time
+# json, shutil, and subprocess are imported only where needed:
+# importing json alone costs about 20 ms and the full set took the
+# launcher to about 77 ms (measured 1 Jan 2027). The shebang -S
+# flag skips site-packages, which this launcher never uses.
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CFG = json.load(open(os.path.join(ROOT, 'config', 'default.json')))
+
+def load_cfg():
+    # The config is a flat file this project ships. Reading the known
+    # keys with a regex avoids the json import on every run; any
+    # config the regex cannot read falls back to the json module.
+    text = open(os.path.join(ROOT, 'config', 'default.json')).read()
+    cfg = dict(re.findall(r'"(\w+)":\s*"([^"]*)"', text))
+    m = re.search(r'"resolution":\s*\[(\d+),\s*(\d+)\]', text)
+    if m:
+        cfg['resolution'] = [int(m.group(1)), int(m.group(2))]
+    need = ('display', 'dll_overrides', 'prefix', 'proxy_bridge',
+            'proxy_local', 'resolution', 'vulkan_icd', 'wine',
+            'wineserver')
+    if any(k not in cfg for k in need):
+        import json
+        cfg = json.loads(text)
+    return cfg
+
+CFG = load_cfg()
 WINE = os.path.join(ROOT, CFG['wine'])
 WINESERVER = os.path.join(ROOT, CFG['wineserver'])
 PREFIX = os.path.join(ROOT, CFG['prefix'])
@@ -58,6 +80,7 @@ def wait_for(check, timeout=5.0):
     return check()
 
 def display_up():
+    import subprocess
     # Fast path: the X socket file is enough proof for a local display
     # this lab started. It avoids one xdpyinfo process per run.
     # Measured 1 Jan 2027 with Blender: same result, one less process.
@@ -68,6 +91,7 @@ def display_up():
                           capture_output=True).returncode == 0
 
 def ensure_display(dual=False):
+    import subprocess
     env = base_env()
     if display_up():
         return None
@@ -91,6 +115,19 @@ def ensure_display(dual=False):
     return p
 
 def ensure_audio():
+    # Fast path: a marker newer than the Pulse socket means a previous
+    # run already created war_speaker/war_mic and set the defaults.
+    # Skipping five pactl calls saves about 65 ms per audio run
+    # (measured 1 Jan 2027). A restarted PipeWire makes a newer
+    # socket, which invalidates the marker.
+    marker = os.path.join(XDG, 'winapp-audio-ready')
+    sock = os.path.join(XDG, 'pulse', 'native')
+    try:
+        if os.path.getmtime(marker) >= os.path.getmtime(sock):
+            return []
+    except OSError:
+        pass
+    import shutil, subprocess
     env = base_env()
     r = subprocess.run(['pactl', 'info'], env=env, capture_output=True, text=True)
     procs = []
@@ -112,9 +149,14 @@ def ensure_audio():
     # Make virtual devices the defaults so Wine apps pick them up.
     subprocess.run(['pactl', 'set-default-sink', 'war_speaker'], env=env, capture_output=True)
     subprocess.run(['pactl', 'set-default-source', 'war_mic'], env=env, capture_output=True)
+    try:
+        open(marker, 'w').close()
+    except OSError:
+        pass
     return procs
 
 def ensure_proxy():
+    import subprocess
     env = dict(os.environ)
     r = subprocess.run(['bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/18080'], capture_output=True)
     if r.returncode == 0:
@@ -141,6 +183,7 @@ def validate_delay(args):
     return True
 
 def toast_forward(args):
+    import shutil, subprocess
     if '--toast' in args:
         i = args.index('--toast')
         title = args[i + 1] if i + 1 < len(args) else ''
@@ -183,15 +226,22 @@ def run_app(exe, args, is_app=False):
         env['VK_INSTANCE_LAYERS'] = (prev + ':' if prev else '') + 'VK_LAYER_WINAPP_compat'
     if no_display:
         env['DISPLAY'] = ''
-    try:
-        os.nice(19)
-    except OSError:
-        pass
+    # No forced nice level: on a dedicated agent or VPS the app under
+    # test should not run at the lowest priority while plain Wine
+    # runs at normal priority. Set WINAPP_NICE=19 to be polite on a
+    # shared machine.
+    nice = os.environ.get('WINAPP_NICE', '')
+    if nice.lstrip('-').isdigit():
+        try:
+            os.nice(int(nice))
+        except OSError:
+            pass
     # Replace this process with Wine. The launcher leaves RAM and the
     # exit code is Wine's own.
     os.execvpe(WINE, [WINE, exe] + args, env)
 
 def doctor():
+    import shutil
     checks = []
     def add(name, ok, detail):
         checks.append((name, ok, detail))
@@ -213,6 +263,7 @@ def doctor():
 
 def probe():
     """Light capability matrix. Starts no display, audio, or Wine."""
+    import shutil
     rows = []
     def add(name, status, detail):
         rows.append((name, status, detail))
@@ -235,6 +286,7 @@ def probe():
     return 0
 
 def main(argv):
+    import subprocess
     if not argv or argv[0] in ('-h', '--help', 'help'):
         print(__doc__); return 0
     cmd, rest = argv[0], argv[1:]
