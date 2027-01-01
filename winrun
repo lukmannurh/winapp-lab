@@ -249,7 +249,7 @@ def validate_delay(args):
             if a == '--delay' and i + 1 >= len(args):
                 print('winrun: --delay membutuhkan nilai detik', file=sys.stderr); return False
             v = args[i + 1] if a == '--delay' else a.split('=', 1)[1]
-            if not v.isdigit() or int(v) > 60:
+            if not v.isascii() or not v.isdigit() or int(v) > 60:
                 print(f'winrun: --delay harus bilangan bulat 0 sampai 60, diterima: {v}', file=sys.stderr)
                 return False
     return True
@@ -339,7 +339,14 @@ def run_app(exe, args, is_app=False):
             pass
     # Replace this process with Wine. The launcher leaves RAM and the
     # exit code is Wine's own.
-    os.execvpe(WINE, [WINE, exe] + args, env)
+    try:
+        os.execvpe(WINE, [WINE, exe] + args, env)
+    except FileNotFoundError:
+        print('winrun: Wine belum terpasang. Jalankan: winrun setup', file=sys.stderr)
+        return 1
+    except PermissionError:
+        print(f'winrun: tidak dapat menjalankan {WINE}', file=sys.stderr)
+        return 1
 
 def doctor(as_json=False):
     import shutil
@@ -441,7 +448,7 @@ def main(argv):
         if not rest:
             print('winrun capture <out.mp4> [seconds]', file=sys.stderr); return 2
         seconds = rest[1] if len(rest) > 1 else '3'
-        if not seconds.isdigit() or not 1 <= int(seconds) <= 60:
+        if not seconds.isascii() or not seconds.isdigit() or not 1 <= int(seconds) <= 60:
             print('winrun capture: seconds must be 1 to 60', file=sys.stderr); return 2
         ensure_display()
         env = base_env()

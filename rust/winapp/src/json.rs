@@ -145,7 +145,11 @@ impl Value {
 
 pub fn parse(text: &str) -> Result<Value, String> {
     let bytes: Vec<char> = text.chars().collect();
-    let mut p = Parser { s: &bytes, i: 0 };
+    let mut p = Parser {
+        s: &bytes,
+        i: 0,
+        depth: 0,
+    };
     p.ws();
     let v = p.value()?;
     p.ws();
@@ -155,9 +159,12 @@ pub fn parse(text: &str) -> Result<Value, String> {
     Ok(v)
 }
 
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     s: &'a [char],
     i: usize,
+    depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -189,8 +196,22 @@ impl<'a> Parser<'a> {
     }
     fn value(&mut self) -> Result<Value, String> {
         match self.peek() {
-            Some('{') => self.object(),
-            Some('[') => self.array(),
+            Some('{') | Some('[') => {
+                if self.depth >= MAX_DEPTH {
+                    return Err(format!(
+                        "nesting deeper than {} at offset {}",
+                        MAX_DEPTH, self.i
+                    ));
+                }
+                self.depth += 1;
+                let v = if self.peek() == Some('{') {
+                    self.object()
+                } else {
+                    self.array()
+                };
+                self.depth -= 1;
+                v
+            }
             Some('"') => Ok(Value::Str(self.string()?)),
             Some('t') => {
                 self.lit("true")?;
@@ -337,6 +358,19 @@ mod tests {
     #[test]
     fn rejects_trailing_garbage() {
         assert!(parse("{} x").is_err());
+    }
+
+    #[test]
+    fn rejects_deep_nesting() {
+        let deep = "[".repeat(100_000);
+        let err = parse(&deep).unwrap_err();
+        assert!(err.contains("nesting deeper than"), "got: {}", err);
+    }
+
+    #[test]
+    fn accepts_nesting_below_limit() {
+        let text = format!("{}{}", "[".repeat(60), "]".repeat(60));
+        assert!(parse(&text).is_ok());
     }
 
     #[test]
