@@ -152,6 +152,22 @@ Run a Windows application:
 ./winrun run /path/to/App.exe
 ```
 
+Two launcher options apply to GUI runs. Winrun removes both from the
+argument list, so the Windows application never sees them:
+
+- `--delay N` waits N seconds (0 to 60) before the application starts.
+- `--toast TITLE BODY` sends a desktop notification when the application starts.
+
+```bash
+./winrun run /path/to/App.exe --delay 5 --toast "Blender" "GUI test started"
+```
+
+Run the launcher tests without Wine, Xvfb, or a network:
+
+```bash
+python3 -m unittest discover -s tests
+```
+
 Start services only when a test needs them:
 
 ```bash

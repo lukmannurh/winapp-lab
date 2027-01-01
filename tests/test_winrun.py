@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Uji launcher winrun tanpa Wine, tanpa Xvfb, tanpa jaringan.
+
+Jalankan: python3 -m unittest discover -s tests -v
+"""
+import importlib.machinery
+import importlib.util
+import os
+import shutil
+import subprocess
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def load_winrun():
+    path = os.path.join(ROOT, 'winrun')
+    loader = importlib.machinery.SourceFileLoader('winrun_mod', path)
+    spec = importlib.util.spec_from_loader('winrun_mod', loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+class LauncherFlagTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_strip_removes_launcher_flags(self):
+        argv = ['-b', '--toast', 'Judul', 'Isi', '--delay', '5',
+                '--delay=7', '--dual', '--audio', 'file.blend']
+        self.assertEqual(self.m.strip_launcher_flags(argv), ['-b', 'file.blend'])
+
+    def test_strip_keeps_app_flags(self):
+        argv = ['--version', '--no-display', '-P', 'script.py']
+        self.assertEqual(self.m.strip_launcher_flags(argv),
+                         ['--version', '-P', 'script.py'])
+
+    def test_delay_accepts_equals_form(self):
+        self.assertTrue(self.m.validate_delay(['--delay=60']))
+        self.assertFalse(self.m.validate_delay(['--delay=61']))
+        self.assertFalse(self.m.validate_delay(['--delay']))
+
+    def test_delay_value_read(self):
+        self.assertEqual(self.m.delay_seconds(['--delay', '5']), 5)
+        self.assertEqual(self.m.delay_seconds(['--delay=9']), 9)
+        self.assertIsNone(self.m.delay_seconds(['-b']))
+
+    def test_toast_needs_title_and_body(self):
+        self.assertTrue(self.m.validate_toast(['--toast', 'A', 'B']))
+        self.assertFalse(self.m.validate_toast(['--toast', 'A']))
+        self.assertFalse(self.m.validate_toast(['--toast']))
+        self.assertTrue(self.m.validate_toast(['-b']))
+
+
+class RunAppTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def setUp(self):
+        os.environ['WINAPP_NO_DISPLAY'] = '1'
+        self.seen = {}
+
+    def tearDown(self):
+        os.environ.pop('WINAPP_NO_DISPLAY', None)
+
+    def fake_exec(self, path, argv, env):
+        self.seen['path'] = path
+        self.seen['argv'] = argv
+        return None
+
+    def test_launcher_flags_reach_no_wine_app(self):
+        with mock.patch.object(self.m.os, 'execvpe', self.fake_exec), \
+                mock.patch.object(self.m.time, 'sleep', lambda s: None), \
+                mock.patch.object(shutil, 'which', lambda t: None):
+            rc = self.m.main(['run', '/tmp/app.exe', '--toast', 'T', 'B',
+                              '--delay', '2', '-b', 'file.blend'])
+        self.assertIsNone(rc)
+        self.assertEqual(self.seen['argv'][1:],
+                         ['/tmp/app.exe', '-b', 'file.blend'])
+
+    def test_bad_delay_blocks_launch(self):
+        with mock.patch.object(self.m.os, 'execvpe', self.fake_exec):
+            rc = self.m.main(['run', '/tmp/app.exe', '--delay', '999'])
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.seen, {})
+
+    def test_incomplete_toast_blocks_launch(self):
+        with mock.patch.object(self.m.os, 'execvpe', self.fake_exec):
+            rc = self.m.main(['run', '/tmp/app.exe', '--toast', 'Judul'])
+        self.assertEqual(rc, 2)
+        self.assertEqual(self.seen, {})
+
+    def test_delay_sleeps_before_exec(self):
+        slept = []
+        with mock.patch.object(self.m.os, 'execvpe', self.fake_exec), \
+                mock.patch.object(self.m.time, 'sleep', slept.append):
+            self.m.main(['run', '/tmp/app.exe', '--delay=3'])
+        self.assertEqual(slept, [3])
+
+
+class DisplaySizeTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_reads_live_geometry(self):
+        out = 'name of display: :99\n  dimensions:    1024x600 pixels (270x158 millimeters)\n'
+        fake = mock.Mock(returncode=0, stdout=out)
+        with mock.patch.object(subprocess, 'run', return_value=fake):
+            self.assertEqual(self.m.display_size(), (1024, 600))
+
+    def test_falls_back_to_config(self):
+        with mock.patch.object(subprocess, 'run',
+                               side_effect=OSError('xdpyinfo absent')):
+            self.assertEqual(self.m.display_size(),
+                             tuple(self.m.CFG['resolution']))
+
+
+class CaptureSizeTest(unittest.TestCase):
+    """vcapture harus memakai ukuran layar hidup, bukan config."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_vcapture_uses_live_size(self):
+        seen = {}
+        self.m.CFG['resolution'] = [1366, 768]
+        with mock.patch.object(self.m, 'ensure_display', lambda *a, **k: None), \
+                mock.patch.object(self.m, 'display_size', lambda: (1024, 600)), \
+                mock.patch.object(self.m.os, 'access', lambda p, m: True), \
+                mock.patch.object(self.m.os, 'execve',
+                                  lambda p, a, e: seen.update(argv=a)):
+            self.m.main(['vcapture', '--frames', '1'])
+        self.assertIn('--size', seen['argv'])
+        self.assertEqual(seen['argv'][seen['argv'].index('--size') + 1],
+                         '1024x600')
+
+
+if __name__ == '__main__':
+    unittest.main()
