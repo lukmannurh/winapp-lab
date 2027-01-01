@@ -66,15 +66,28 @@ fn run(argv: &[String]) -> i32 {
         "doctor" => doctor::doctor(&cfg),
         "probe" => doctor::probe(&cfg),
         "run" => {
-            let exe = match rest.first() {
+            // Lab flags may come before or after the exe:
+            // winrun run --no-display App.exe -b ... works like
+            // winrun run App.exe --no-display -b ...
+            let mut lab_flags: Vec<String> = Vec::new();
+            let mut idx = 0;
+            while idx < rest.len()
+                && ["--no-display", "--dual", "--audio"].contains(&rest[idx].as_str())
+            {
+                lab_flags.push(rest[idx].clone());
+                idx += 1;
+            }
+            let exe = match rest.get(idx) {
                 Some(e) => e,
                 None => {
-                    eprintln!("winrun run <exe> [args]");
+                    eprintln!("winrun run [--no-display] <exe> [args]");
                     return 2;
                 }
             };
             let exe_path = std::path::absolute(exe).unwrap_or_else(|_| exe.into());
-            launch::run_app(&cfg, &exe_path, &rest[1..])
+            let mut args = lab_flags;
+            args.extend_from_slice(&rest[idx + 1..]);
+            launch::run_app(&cfg, &exe_path, &args)
         }
         "services" => match rest.first().map(|s| s.as_str()) {
             Some("audio") => match audio::ensure_audio(&cfg) {

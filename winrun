@@ -29,7 +29,8 @@ def load_cfg():
     # The config is a flat file this project ships. Reading the known
     # keys with a regex avoids the json import on every run; any
     # config the regex cannot read falls back to the json module.
-    text = open(os.path.join(ROOT, 'config', 'default.json')).read()
+    with open(os.path.join(ROOT, 'config', 'default.json')) as f:
+        text = f.read()
     cfg = dict(re.findall(r'"(\w+)":\s*"([^"]*)"', text))
     m = re.search(r'"resolution":\s*\[(\d+),\s*(\d+)\]', text)
     if m:
@@ -115,8 +116,33 @@ def display_up():
         # ensure_display start Xvfb instead of crashing.
         return False
 
-def ensure_display(dual=False):
+def display_size():
+    """Ukuran layar yang benar-benar aktif, bukan nilai konfigurasi.
+
+    WINAPP_RESOLUTION dan Xorg dual-head dapat membuat layar hidup berbeda
+    dari config/default.json. Pemanggil capture wajib memakai angka ini,
+    kalau tidak permintaan capture lebih besar dari layar dan gagal.
+    """
     import subprocess
+    try:
+        r = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=base_env(),
+                           capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        r = None
+    if r is not None and r.returncode == 0:
+        for line in r.stdout.splitlines():
+            if 'dimensions:' in line:
+                size = line.split('dimensions:')[1].split()[0]
+                try:
+                    w, h = (int(v) for v in size.split('x'))
+                    return w, h
+                except ValueError:
+                    break
+    w, h = CFG['resolution']
+    return int(w), int(h)
+
+
+def ensure_display(dual=False):
     env = base_env()
     if display_up():
         return None
@@ -196,16 +222,54 @@ def ensure_proxy():
         capture_output=True).returncode == 0)
     return p
 
-def validate_delay(args):
+def delay_seconds(args):
+    """Nilai --delay dalam detik, atau None bila tidak ada."""
     for i, a in enumerate(args):
         if a == '--delay':
-            if i + 1 >= len(args):
-                print('winrun: --delay membutuhkan nilai detik', file=sys.stderr); return False
             v = args[i + 1]
+        elif a.startswith('--delay='):
+            v = a.split('=', 1)[1]
+        else:
+            continue
+        return int(v)
+    return None
+
+def validate_delay(args):
+    for i, a in enumerate(args):
+        if a == '--delay' or a.startswith('--delay='):
+            if a == '--delay' and i + 1 >= len(args):
+                print('winrun: --delay membutuhkan nilai detik', file=sys.stderr); return False
+            v = args[i + 1] if a == '--delay' else a.split('=', 1)[1]
             if not v.isdigit() or int(v) > 60:
                 print(f'winrun: --delay harus bilangan bulat 0 sampai 60, diterima: {v}', file=sys.stderr)
                 return False
     return True
+
+def validate_toast(args):
+    if '--toast' not in args:
+        return True
+    i = args.index('--toast')
+    if i + 2 >= len(args) or not args[i + 1] or not args[i + 2]:
+        print('winrun: --toast membutuhkan judul dan isi', file=sys.stderr); return False
+    return True
+
+def strip_launcher_flags(args):
+    """Buang flag milik winrun. Aplikasi Windows tidak boleh melihatnya."""
+    out, i = [], 0
+    while i < len(args):
+        a = args[i]
+        if a in ('--dual', '--audio', '--no-display'):
+            i += 1
+        elif a == '--toast':
+            i += 3
+        elif a == '--delay':
+            i += 2
+        elif a.startswith('--delay='):
+            i += 1
+        else:
+            out.append(a)
+            i += 1
+    return out
 
 def toast_forward(args):
     import shutil, subprocess
@@ -217,7 +281,7 @@ def toast_forward(args):
             subprocess.run(['notify-send', title, body], capture_output=True)
 
 def run_app(exe, args, is_app=False):
-    if is_app and not validate_delay(args):
+    if is_app and not (validate_delay(args) and validate_toast(args)):
         return 2
     cli_only = any(a in args for a in ('--version','--help','-h'))
     # Background work that needs no window can skip the virtual display
@@ -229,13 +293,16 @@ def run_app(exe, args, is_app=False):
     need_audio = any(a.startswith(('--record','--self-check','--encode')) or a=='--audio' for a in args)
     if not cli_only and not no_display:
         ensure_display(dual='--dual' in args)
-    args = [a for a in args if a not in ('--dual','--audio','--no-display')]
     if need_audio:
         ensure_audio()
     if '--check-update' in args:
         ensure_proxy()
     if is_app:
         toast_forward(args)
+    wait_s = delay_seconds(args) if is_app else None
+    args = strip_launcher_flags(args)
+    if wait_s:
+        time.sleep(wait_s)
     env = base_env()
     # Vulkan compat layer: hides VK_KHR_maintenance4, whose
     # vkGetDeviceBufferMemoryRequirementsKHR crashes in Wine's unix
@@ -333,7 +400,7 @@ def main(argv):
         if not rest:
             print('winrun run [--no-display] <exe> [args]', file=sys.stderr)
             return 2
-        return run_app(os.path.abspath(rest[0]), lab_flags + rest[1:])
+        return run_app(os.path.abspath(rest[0]), lab_flags + rest[1:], is_app=True)
     if cmd == 'services':
         if rest and rest[0] == 'audio':
             ensure_audio(); print('virtual audio ready: war_speaker and war_mic'); return 0
@@ -347,18 +414,8 @@ def main(argv):
         if not seconds.isdigit() or not 1 <= int(seconds) <= 60:
             print('winrun capture: seconds must be 1 to 60', file=sys.stderr); return 2
         ensure_display()
-        w, h = CFG['resolution']
         env = base_env()
-        try:
-            info = subprocess.run(['xdpyinfo', '-display', DISPLAY], env=env,
-                                  capture_output=True, text=True).stdout
-        except FileNotFoundError:
-            info = ''  # config resolution above stays the capture size
-        for line in info.splitlines():
-            if 'dimensions:' in line:
-                size = line.split('dimensions:')[1].split()[0]
-                w, h = (int(v) for v in size.split('x'))
-                break
+        w, h = display_size()
         # Linux-side fallback capture. Low frame rate and one encoder
         # thread keep RAM and CPU small on 1 GB machines. This records
         # the Xvfb framebuffer; it is not DXGI or WGC proof.
@@ -370,7 +427,7 @@ def main(argv):
              '-y', os.path.abspath(rest[0])], env=env).returncode
     if cmd == 'vcapture':
         ensure_display()
-        wpx, hpx = CFG['resolution']
+        wpx, hpx = display_size()
         # Cheapest capture path first: Rust MIT-SHM helper, then the C
         # ffmpeg-pipe helper, then Python. The chosen helper replaces
         # this process with exec, so the Python launcher (about 12 MB)

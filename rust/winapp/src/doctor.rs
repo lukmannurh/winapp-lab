@@ -60,6 +60,7 @@ pub fn doctor(cfg: &Config) -> i32 {
         "ffprobe",
         "Xvfb",
         "xdotool",
+        "xdpyinfo",
         "pipewire",
         "pactl",
         "vulkaninfo",

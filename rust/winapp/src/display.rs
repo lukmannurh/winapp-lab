@@ -6,13 +6,26 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 pub fn display_up(cfg: &Config) -> bool {
-    // The X socket file is enough proof for a local display this lab
-    // started, and it avoids one xdpyinfo process per run.
+    // A socket file alone is not proof: after a kill or machine
+    // restart it stays behind with no Xvfb behind it, and apps then
+    // quit on a dead display. Connect to prove it lives; clear a
+    // stale socket and lock so Xvfb can start again.
     let num = cfg.display.rsplit(':').next().unwrap_or("");
     let num = num.split('.').next().unwrap_or("");
-    if std::path::Path::new(&format!("/tmp/.X11-unix/X{}", num)).exists() {
-        return true;
+    let sock = format!("/tmp/.X11-unix/X{}", num);
+    if std::path::Path::new(&sock).exists() {
+        use std::os::unix::net::UnixStream;
+        match UnixStream::connect(&sock) {
+            Ok(_) => return true,
+            Err(_) => {
+                std::fs::remove_file(&sock).ok();
+                std::fs::remove_file(format!("/tmp/.X{}-lock", num)).ok();
+                return false;
+            }
+        }
     }
+    // No xdpyinfo (setup installs x11-utils): report down and let
+    // ensure_display start Xvfb instead of crashing.
     proc::ok("xdpyinfo", &["-display", &cfg.display])
 }
 
