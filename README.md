@@ -234,7 +234,7 @@ Blender 5.3.1 GUI in the lab, captured from the virtual display.
 | Notepad++ | 8.9.9.1 portable x64 | GUI opened a text file, content visible in a display screenshot | Pass |
 | SumatraPDF | 3.5.2 64-bit portable | GUI opened a one-page PDF, page 1 of 1 visible in a display screenshot | Pass |
 | PuTTY Plink | 0.85 64-bit | `plink -V` printed the release and build platform | Pass |
-| Blender | 5.3.1 Windows x64 portable | `--version`, Cycles CPU background render 320x180, GUI on the virtual display with the OpenGL and Vulkan backends | Pass |
+| Blender | 5.3.1 Windows x64 portable | 79 counted feature checks, see below | Pass |
 
 ### Large app: Blender 5.3.1
 
@@ -280,6 +280,27 @@ stale X socket after a machine restart made GUI apps quit on a dead
 display, lab flags before the exe (`winrun run --no-display App.exe`)
 failed, and a missing `xdpyinfo` crashed display startup instead of
 starting Xvfb. `winrun vcapture` repeats at 30 frames, 1366x768.
+
+Feature test, 1 January 2027, Blender 5.3.1 portable from the official
+mirror, SHA-256 verified, run in the lab in small batches, one at a
+time: 79 of 79 checks pass. Modeling 39: mesh, curve, text, camera and
+light objects, transforms, ten modifiers plus evaluated Boolean,
+Principled material nodes, UV smart project, edit and sculpt modes,
+vertex colors, collections, parenting. Animation and simulation 15:
+keyframes, armature and pose bones, constraints, shape keys, drivers,
+NLA, markers, Grease Pencil, rigid body, particles, cloth, geometry
+nodes. Render 9: Workbench, Cycles CPU, Eevee, compositor nodes, video
+sequencer strip, color management, world nodes, three-frame animation
+render. Files 14: save and reopen `.blend`, export OBJ, FBX, glTF,
+STL, PLY and USD, import OBJ and STL back, text block, image save,
+undo. GUI 2: OpenGL and Vulkan on the virtual display,
+screenshot-verified. The same run counted 24 lab code checks: help,
+bad arguments, doctor 9 of 9, probe, setup check, display service,
+vcapture, capture, stop, and service files present, all pass. Two test
+bugs were fixed on the way: undo needs `undo_push` in background mode,
+and an empty scene has no world until one is created. A machine restart
+had dropped the system tools; `./winrun setup` restored them and doctor
+returned to 9 of 9 before the render and GUI batches.
 
 Apps came from their official release pages. The 32-bit 7-Zip standalone
 `7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
