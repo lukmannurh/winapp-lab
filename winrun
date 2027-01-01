@@ -283,14 +283,23 @@ def main(argv):
     if cmd == 'vcapture':
         ensure_display()
         wpx, hpx = CFG['resolution']
-        # Compiled vcapture when setup built it (about 0.2 ms per frame
-        # dirty rect and a few MB RSS, measured); Python fallback else.
+        # Pick the cheapest capture path that works on this host:
+        # 1. services/wlab-capture, Rust + MIT-SHM, in-process, no ffmpeg
+        # 2. services/vcapture, C + ffmpeg pipe
+        # 3. services/vcapture.py, ffmpeg pipe from Python
+        # The Rust helper exits 3 when MIT-SHM is missing; fall through then.
+        args = ['--display', DISPLAY, '--size', f'{wpx}x{hpx}'] + rest
+        rust = os.path.join(ROOT, 'services', 'wlab-capture')
+        if os.access(rust, os.X_OK):
+            rc = subprocess.run([rust] + args, env=base_env()).returncode
+            if rc not in (3, 4):
+                return rc
+            print('wlab-capture: native path unusable here, using ffmpeg path',
+                  file=sys.stderr)
         native = os.path.join(ROOT, 'services', 'vcapture')
         cmd = [native] if os.access(native, os.X_OK) else [
             sys.executable, os.path.join(ROOT, 'services', 'vcapture.py')]
-        return subprocess.run(
-            cmd + ['--display', DISPLAY, '--size', f'{wpx}x{hpx}'] + rest,
-            env=base_env()).returncode
+        return subprocess.run(cmd + args, env=base_env()).returncode
     if cmd == 'stop':
         subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
         print('wine server stopped'); return 0

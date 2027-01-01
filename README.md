@@ -86,7 +86,7 @@ does not claim them.
 - **Virtual audio:** PipeWire provides `war_speaker` and `war_mic`. Audio played to the speaker can be recorded from the microphone.
 - **Software graphics:** Mesa lavapipe provides a CPU Vulkan device. WineD3D can use llvmpipe for Direct3D rendering. A small Vulkan compat layer (`services/vk_compat.c`, built by setup when a C compiler is present) hides `VK_KHR_maintenance4`, whose entry point crashes in Wine; that is what lets the Blender GUI run its default Vulkan backend here.
 - **Display capture fallback:** FFmpeg `x11grab` records what the app drew on the virtual display.
-- **Virtual duplication capture:** `winrun vcapture` emits frames with present times and dirty rectangles as JSON lines, the test data DXGI Desktop Duplication and Windows Graphics Capture provide on Windows. Virtual framebuffer data, not GPU proof.
+- **Virtual duplication capture:** `winrun vcapture` emits frames with present times and dirty rectangles as JSON lines, the test data DXGI Desktop Duplication and Windows Graphics Capture provide on Windows. Virtual framebuffer data, not GPU proof. When `cargo` is present, setup builds `services/wlab-capture`, which reads the framebuffer through MIT-SHM in one process and drops the ffmpeg pipe: 0.22 s CPU and 16 MB peak RAM for 300 frames against 2.65 s and 91 MB. See [docs/RESOURCE-AUDIT.md](docs/RESOURCE-AUDIT.md).
 - **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
 - **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default. Setup trims headers, man pages, and static libraries, hardlinks prefix DLLs to the runtime copies, and `--slim` drops the 32-bit DLL set for 64-bit-only testing at about 380 MB total.
 - **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
@@ -240,7 +240,7 @@ setup.sh, setup.py      one-command setup, pinned Wine download
 winrun                  setup, doctor, run, services, capture, stop
 config/                 display and runtime configuration
 harness/                scenario harness, FFmpeg backend, probes
-services/               proxy bridge and XEmbed tray host
+services/               proxy bridge, tray host, capture helpers
 patches/                local Wine patches
   mfreadwrite-patch/    sink writer, AAC encoder, FFmpeg mux
   winhttp-patch/        AUTOMATIC_PROXY handling
@@ -259,6 +259,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the service layout.
 - [Capture, GPU, and audio](docs/CAPTURE.md)
 - [Evidence](docs/EVIDENCE.md)
 - [Low-resource profile](docs/LOW-RESOURCE.md)
+- [Resource audit: capture path](docs/RESOURCE-AUDIT.md)
 - [Wine patches](patches/README.md)
 
 ## Notes

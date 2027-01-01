@@ -15,3 +15,6 @@ __pycache__/
 services/vcapture
 services/libvk_compat.so
 services/VkLayer_winapp_compat.json
+services/wlab-capture
+services/capture-rs/target/
+.build/
