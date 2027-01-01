@@ -17,7 +17,7 @@ Commands:
 
 Wine is not Windows. Results prove Wine and substitute services only.
 """
-import os, re, sys, time
+import os, re, stat, sys, time
 # json, shutil, and subprocess are imported only where needed:
 # importing json alone costs about 20 ms and the full set took the
 # launcher to about 77 ms (measured 1 Jan 2027). The shebang -S
@@ -48,6 +48,15 @@ WINE = os.path.join(ROOT, CFG['wine'])
 WINESERVER = os.path.join(ROOT, CFG['wineserver'])
 PREFIX = os.path.join(ROOT, CFG['prefix'])
 DISPLAY = CFG['display']
+def private_dir(path, uid):
+    """True when path is a real directory owned by uid with mode 0700."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return (stat.S_ISDIR(st.st_mode) and st.st_uid == uid
+            and st.st_mode & 0o077 == 0)
+
 def runtime_dir():
     """Private runtime directory for sockets and markers.
 
@@ -58,12 +67,8 @@ def runtime_dir():
     """
     uid = os.getuid()
     cand = os.environ.get('XDG_RUNTIME_DIR', '')
-    if cand and os.path.isdir(cand) and not os.path.islink(cand):
-        try:
-            if os.stat(cand).st_uid == uid:
-                return cand
-        except OSError:
-            pass
+    if cand and private_dir(cand, uid):
+        return cand
     base = os.environ.get('TMPDIR') or '/tmp'
     path = os.path.join(base, f'winrun-{uid}')
     if os.path.islink(path):
@@ -76,13 +81,21 @@ def runtime_dir():
         os.chmod(path, 0o700)
     return path
 
-XDG = runtime_dir()
+try:
+    XDG = runtime_dir()
+except OSError as err:
+    # Keep the launcher usable: doctor reports the failure, and Wine
+    # runs without XDG_RUNTIME_DIR rather than with a shared one.
+    XDG = None
+    RUNTIME_DIR_ERROR = str(err)
+else:
+    RUNTIME_DIR_ERROR = None
 
 def base_env():
     env = dict(os.environ)
     env.update(WINEPREFIX=PREFIX, WINEARCH='win64', DISPLAY=DISPLAY,
                WINEDLLOVERRIDES=CFG['dll_overrides'], WINEDEBUG='-all',
-               LIBGL_ALWAYS_SOFTWARE='1', XDG_RUNTIME_DIR=XDG,
+               LIBGL_ALWAYS_SOFTWARE='1',
                LP_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
                OMP_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
                OPENBLAS_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
@@ -122,7 +135,10 @@ def base_env():
         if 'proxy' in k.lower():
             del env[k]
     env['http_proxy'] = CFG['proxy_local']
-    os.makedirs(XDG, exist_ok=True)
+    if XDG:
+        env['XDG_RUNTIME_DIR'] = XDG
+    else:
+        env.pop('XDG_RUNTIME_DIR', None)
     return env
 
 def wait_for(check, timeout=5.0):
@@ -227,6 +243,8 @@ def ensure_audio():
     # Skipping five pactl calls saves about 65 ms per audio run
     # (measured 1 Jan 2027). A restarted PipeWire makes a newer
     # socket, which invalidates the marker.
+    if not XDG:
+        raise SystemExit('winrun: runtime dir: %s' % RUNTIME_DIR_ERROR)
     marker = os.path.join(XDG, 'winapp-audio-ready')
     sock = os.path.join(XDG, 'pulse', 'native')
     try:
@@ -422,6 +440,11 @@ def doctor(as_json=False):
     for dll in ('mfreadwrite.dll', 'winhttp.dll'):
         p = os.path.join(PREFIX, 'drive_c/windows/system32', dll)
         note('patch', dll, 'present' if os.path.exists(p) else 'not built, see patches/')
+    if XDG:
+        add('runtime dir', stat.S_IMODE(os.lstat(XDG).st_mode) == 0o700,
+            '%s mode %o' % (XDG, stat.S_IMODE(os.lstat(XDG).st_mode)))
+    else:
+        add('runtime dir', False, RUNTIME_DIR_ERROR or 'not resolved')
     note('explorer balloon patch', 'explorer.exe', 'present' if os.path.exists(os.path.join(ROOT,'runtime/wine/lib/wine/x86_64-windows/explorer.exe')) else 'not built, see patches/explorer-patch')
     for tool in ('ffmpeg', 'ffprobe', 'Xvfb', 'xdotool', 'xdpyinfo', 'pipewire', 'pactl', 'vulkaninfo'):
         add('tool ' + tool, shutil.which(tool) is not None, shutil.which(tool) or 'not found')
