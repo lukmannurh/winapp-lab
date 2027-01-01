@@ -274,6 +274,7 @@ def probe():
     icds = sorted(os.listdir(icd_dir)) if os.path.isdir(icd_dir) else []
     add('lavapipe Vulkan (software)', 'PRESENT' if 'lvp_icd.json' in icds else 'ABSENT', 'CPU rasterizer, not a GPU')
     add('Vulkan compat layer', 'PRESENT' if os.path.exists(os.path.join(ROOT,'services','libvk_compat.so')) else 'ABSENT', 'hides VK_KHR_maintenance4; Blender GUI Vulkan in Wine, auto for blender.exe')
+    add('native MIT-SHM capture', 'PRESENT' if os.access(os.path.join(ROOT,'services','wlab-capture'), os.X_OK) else 'ABSENT', 'services/wlab-capture, built by setup when cargo is present; ffmpeg path otherwise')
     add('gfxstream/virtio ICD', 'PRESENT' if any('gfxstream' in i or 'virtio' in i for i in icds) else 'ABSENT',
         'needs a host GPU device to work')
     add('DXGI DuplicateOutput', 'WINE-NO', 'E_NOTIMPL in Wine; virtual alternative: winrun vcapture')
@@ -335,14 +336,27 @@ def main(argv):
     if cmd == 'vcapture':
         ensure_display()
         wpx, hpx = CFG['resolution']
-        # Compiled vcapture when setup built it (about 0.2 ms per frame
-        # dirty rect and a few MB RSS, measured); Python fallback else.
+        # Cheapest capture path first: Rust MIT-SHM helper, then the C
+        # ffmpeg-pipe helper, then Python. The chosen helper replaces
+        # this process with exec, so the Python launcher (about 12 MB)
+        # does not stay in RAM during capture. Set
+        # WINAPP_CAPTURE_FALLBACK=1 to keep the subprocess fallback on
+        # helper exit 3 (no MIT-SHM) or 4 (size mismatch) instead.
+        args = ['--display', DISPLAY, '--size', f'{wpx}x{hpx}'] + rest
+        rust = os.path.join(ROOT, 'services', 'wlab-capture')
         native = os.path.join(ROOT, 'services', 'vcapture')
+        if os.access(rust, os.X_OK):
+            if os.environ.get('WINAPP_CAPTURE_FALLBACK') == '1':
+                rc = subprocess.run([rust] + args, env=base_env()).returncode
+                if rc not in (3, 4):
+                    return rc
+                print('wlab-capture: native path unusable here, using ffmpeg path',
+                      file=sys.stderr)
+            else:
+                os.execve(rust, [rust] + args, base_env())
         cmd = [native] if os.access(native, os.X_OK) else [
             sys.executable, os.path.join(ROOT, 'services', 'vcapture.py')]
-        return subprocess.run(
-            cmd + ['--display', DISPLAY, '--size', f'{wpx}x{hpx}'] + rest,
-            env=base_env()).returncode
+        os.execve(cmd[0], cmd + args, base_env())
     if cmd == 'stop':
         subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
         print('wine server stopped'); return 0

@@ -1,0 +1,21 @@
+[package]
+name = "wlab-capture"
+version = "0.1.0"
+edition = "2021"
+description = "Native MIT-SHM virtual capture for Windows App Lab (replaces the ffmpeg x11grab pipe)"
+license = "MIT"
+
+# No dependencies on purpose: the binary must build on a host without a
+# registry mirror, and it must not pull a second copy of libX11 bindings.
+[dependencies]
+
+[[bin]]
+name = "wlab-capture"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
