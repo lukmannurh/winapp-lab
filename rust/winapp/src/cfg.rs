@@ -123,6 +123,12 @@ impl Config {
             env.retain(|(key, _)| key != k);
             env.push((k.to_string(), v));
         }
+        // Opt-in Wine sync, see winrun: WINAPP_SYNC=fsync or esync.
+        match std::env::var("WINAPP_SYNC").unwrap_or_default().as_str() {
+            "fsync" => env.push(("WINEFSYNC".to_string(), "1".to_string())),
+            "esync" => env.push(("WINEESYNC".to_string(), "1".to_string())),
+            _ => {}
+        }
         if Path::new(&self.vulkan_icd).exists() {
             env.push(("VK_ICD_FILENAMES".to_string(), self.vulkan_icd.clone()));
         }

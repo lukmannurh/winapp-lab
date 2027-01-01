@@ -42,13 +42,13 @@ No large binary is stored in the repository. Wine, the prefix, test apps, and re
 ./setup.sh --system-wine  # link Wine from PATH instead of downloading
 ./setup.sh --keep-tar     # keep the downloaded Wine archive
 ./setup.sh --force        # continue with low free disk
-./setup.sh --slim         # 64-bit apps only, about 380 MB total
+./setup.sh --slim         # 64-bit apps only, about 379 MB total
 ```
 
 ## Requirements and limits
 
 - Linux on x86_64 for the pinned Wine build, glibc 2.27 or newer.
-- About 768 MB free disk for Wine and the prefix, about 512 MB with `--slim`. Installed size is about 674 MB by default and about 380 MB with `--slim`, against about 1.15 GB for plain Wine with an untrimmed prefix, measured 1 Jan 2027.
+- About 768 MB free disk for Wine and the prefix, about 512 MB with `--slim`. Installed size is about 673 MB by default and about 379 MB with `--slim`, against about 1.15 GB for plain Wine with an untrimmed prefix, measured 1 Jan 2027.
 - On ARM or another architecture, install Wine from the distribution and run `./setup.sh --system-wine`.
 - On Fedora, FFmpeg comes from the RPM Fusion repository. Setup reports the failure instead of adding third-party repositories.
 - Wine is not Windows. Setup success proves the Wine and substitute-service path only. Real GPU, microphone, speaker, DXGI Desktop Duplication, and Windows Graphics Capture still need real Windows hardware.

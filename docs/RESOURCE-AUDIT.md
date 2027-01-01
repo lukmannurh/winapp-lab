@@ -39,7 +39,7 @@ Traps this path must keep handling:
 
 ## Disk
 
-Wine is most of the tree: about 674 MB installed, about 380 MB with
+Wine is most of the tree: about 673 MB installed, about 379 MB with
 `--slim`. The Rust helper binary adds 0.33 MB. Setup deletes the cargo
 build directory after copying the binary. No cargo means no helper and
 the ffmpeg path stays. Nothing is installed for this.

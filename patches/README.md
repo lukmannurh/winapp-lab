@@ -30,4 +30,4 @@ Build and test the patches on your own machine before relying on them.
 
 ## License
 
-These sources are derived from Wine and remain under the GNU Lesser General Public License version 2.1 or later. See [../LICENSE](../LICENSE).
+These sources are derived from Wine and remain under the GNU Lesser General Public License version 2.1 or later, the same license as Wine. The MIT license in [../LICENSE](../LICENSE) covers the original WinRun Lab code and does not relicense these files. Wine source and license text: https://www.winehq.org/

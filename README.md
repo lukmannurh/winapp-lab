@@ -30,7 +30,7 @@ cd winrun-lab
 
 Proven on this machine, 1 January 2027: Blender 5.3.1 GUI on OpenGL
 and Vulkan, Notepad++, SumatraPDF, Everything, and PuTTY Plink.
-About 674 MB installed, 380 MB in the slim profile. Renamed from
+About 673 MB installed, 379 MB in the slim profile. Renamed from
 `winapp-lab` so it is not confused with WinApps or WinAppDriver; the
 command was always `winrun`. If this saves you a Windows machine,
 a star helps other agent builders find it.
@@ -59,9 +59,9 @@ this Linux machine on 1 January 2027. Full scenario detail is under
 
 |  | WinRun Lab | Plain Wine | Real Windows PC |
 | --- | --- | --- | --- |
-| Setup and services | One command, about 674 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Manual testing on that PC |
+| Setup and services | One command, about 673 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Reference run: separate PC, manual setup and observation for each trial |
 | Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time 8.5 to 9.3 s. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time 8.0 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
-| Notepad++, SumatraPDF, Everything, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Apps run natively |
+| Notepad++, SumatraPDF, Everything, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Reference result: native execution baseline for behaviour comparison |
 
 Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
 9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
@@ -70,7 +70,7 @@ lab is Wine plus ready test services, so a bare start cannot beat
 plain Wine, and the gap is now just the launcher. `winrun --help`
 takes about 56 ms. A small CLI app (`hostname.exe`) starts in about
 0.10 s in the lab against 0.07 s in plain Wine. Where the lab is faster is time to a usable test:
-one setup command at about 674 MB installed against about 1.15 GB,
+one setup command at about 673 MB installed against about 1.15 GB,
 virtual display and audio already wired, a Vulkan GUI that runs
 instead of exiting, and capture at about 0.22 ms per frame. The
 launcher replaces itself with Wine, so it holds no RAM while the
@@ -111,7 +111,7 @@ does not claim them.
 - **Display capture fallback:** FFmpeg `x11grab` records what the app drew on the virtual display.
 - **Virtual duplication capture:** `winrun vcapture` emits frames with present times and dirty rectangles as JSON lines, the test data DXGI Desktop Duplication and Windows Graphics Capture provide on Windows. Virtual framebuffer data, not GPU proof. When `cargo` is present, setup builds `services/wlab-capture`, a Rust MIT-SHM helper that drops the ffmpeg pipe: 0.22 s CPU and 7.5 MB peak RAM for 300 frames at 1366x768 against 2.65 s and 91 MB. The launcher execs into the helper, so Python does not stay in RAM during capture. See [docs/RESOURCE-AUDIT.md](docs/RESOURCE-AUDIT.md).
 - **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
-- **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default. Setup trims headers, man pages, and static libraries, hardlinks prefix DLLs to the runtime copies, and `--slim` drops the 32-bit DLL set for 64-bit-only testing at about 380 MB total.
+- **Low-resource defaults:** CLI commands start no display or audio. Software rendering uses one thread by default. Setup trims headers, man pages, and static libraries, strips Wine ELF symbols (about 1.5 MB), hardlinks prefix DLLs to the runtime copies, and `--slim` drops the 32-bit DLL set for 64-bit-only testing at about 379 MB total.
 - **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
 
 ## Installation
@@ -402,4 +402,4 @@ WinRun Lab builds on Wine, Mesa, PipeWire, FFmpeg, and Xorg. The documentation s
 
 ## License
 
-Original scripts and documentation are MIT licensed. Wine-derived sources under `patches/` remain under the GNU Lesser General Public License version 2.1 or later. See [LICENSE](LICENSE).
+Original code and documentation are MIT licensed, see [LICENSE](LICENSE). Wine-derived sources under `patches/` remain under the GNU Lesser General Public License version 2.1 or later, see [patches/README.md](patches/README.md#license).

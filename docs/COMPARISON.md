@@ -12,12 +12,12 @@ sound card, and no GPU, without Docker and without a Windows licence.
 
 | Project | Stars, 1 Jan 2027 | What it does well | Where WinRun Lab differs |
 | --- | ---: | --- | --- |
-| [WinApps](https://github.com/winapps-org/winapps) | 16,289 | Runs real Windows in a VM and shows its apps as native Linux windows | No VM, no Windows install, no licence. Wine plus virtual test services, about 674 MB installed |
+| [WinApps](https://github.com/winapps-org/winapps) | 16,289 | Runs real Windows in a VM and shows its apps as native Linux windows | No VM, no Windows install, no licence. Wine plus virtual test services, about 673 MB installed |
 | [Bottles](https://github.com/bottlesdevs/Bottles) | 9,192 | Friendly GUI to manage Wine prefixes, runners, and games | Headless and agent-first: CLI, JSON doctor and probe, screenshots, frame JSON, counted scenarios |
 | [Lutris](https://github.com/lutris/lutris) | 10,510 | Game library and installers for many runners | Built for testing one desktop app and proving what it did, not for playing games |
 | [WineBot](https://github.com/SemperSupra/WineBot) | 1 | Container harness, headless and interactive modes, noVNC automation | No container needed. Lazy services start only when a test needs them; virtual audio loopback and a Vulkan compat layer are included |
 | [docker-wine-headless](https://github.com/benjymous/docker-wine-headless) | 8 | Small Docker image: Wine32 plus Xvfb for headless tests | One-command setup on the host, 64-bit apps, virtual display and audio, capture with dirty rectangles, doctor and probe |
-| Plain Wine | n/a | The base everything here stands on | Same base plus the missing test services: display, audio, capture, evidence, about 674 MB against about 1.15 GB measured |
+| Plain Wine | n/a | The base everything here stands on | Same base plus the missing test services: display, audio, capture, evidence, about 673 MB against about 1.15 GB measured |
 
 Name note: this project was renamed from `winapp-lab` to
 `winrun-lab` on 1 January 2027. WinApps, Microsoft WinAppDriver, and

@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="340" viewBox="0 0 900 340" role="img" aria-label="WinRun Lab compared with plain Wine: 674 MB installed against about 1.15 GB, with five tested apps passing in the lab">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="340" viewBox="0 0 900 340" role="img" aria-label="WinRun Lab compared with plain Wine: 673 MB installed against about 1.15 GB, with five tested apps passing in the lab">
   <rect x="1" y="1" width="898" height="338" rx="12" fill="#f6f8fa" stroke="#d0d7de"/>
   <text x="36" y="48" font-family="sans-serif" font-size="24" font-weight="700" fill="#1f2328">Installed size on Linux</text>
   <text x="36" y="96" font-family="sans-serif" font-size="18" fill="#1f2328">WinRun Lab</text>
   <rect x="36" y="108" width="264" height="34" rx="6" fill="#0f766e"/>
-  <text x="312" y="132" font-family="sans-serif" font-size="18" font-weight="700" fill="#1f2328">674 MB</text>
+  <text x="312" y="132" font-family="sans-serif" font-size="18" font-weight="700" fill="#1f2328">673 MB</text>
   <text x="36" y="172" font-family="sans-serif" font-size="18" fill="#1f2328">Lab, slim profile</text>
   <rect x="36" y="184" width="149" height="34" rx="6" fill="#14b8a6"/>
-  <text x="197" y="208" font-family="sans-serif" font-size="18" font-weight="700" fill="#1f2328">380 MB</text>
+  <text x="197" y="208" font-family="sans-serif" font-size="18" font-weight="700" fill="#1f2328">379 MB</text>
   <text x="36" y="248" font-family="sans-serif" font-size="18" fill="#1f2328">Plain Wine and prefix</text>
   <rect x="36" y="260" width="450" height="34" rx="6" fill="#8c959f"/>
   <text x="498" y="284" font-family="sans-serif" font-size="18" font-weight="700" fill="#1f2328">1.15 GB</text>

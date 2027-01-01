@@ -60,6 +60,15 @@ def base_env():
                OPENBLAS_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
                MKL_NUM_THREADS=os.environ.get('WINAPP_THREADS','1'),
                MALLOC_ARENA_MAX='2', GALLIUM_DRIVER='llvmpipe')
+    # Opt-in Wine sync: WINAPP_SYNC=fsync or esync. Measured 1 Jan
+    # 2027 on a loaded machine, hostname.exe median 4.94 s fsync and
+    # 4.96 s esync against 5.05 s plain. Not default: fsync needs a
+    # recent kernel and esync needs a high file-descriptor limit.
+    sync = os.environ.get('WINAPP_SYNC', '')
+    if sync == 'fsync':
+        env['WINEFSYNC'] = '1'
+    elif sync == 'esync':
+        env['WINEESYNC'] = '1'
     if os.path.exists(CFG['vulkan_icd']):
         env['VK_ICD_FILENAMES'] = CFG['vulkan_icd']
     for k in list(env):

@@ -25,6 +25,8 @@ The target is a Linux machine without a GPU, with about 512 MB RAM for light app
 - Setup skips Wine C headers, man pages, and static `.a` libraries, about 172 MB no test app loads.
 - Setup hardlinks the prefix DLL copies to the identical runtime files. Measured 1 Jan 2027: 754 files, 305 MB saved, hash-identical before linking.
 - `./setup.sh --slim` also drops the 32-bit DLL set (about 294 MB) for 64-bit apps only.
+- Optional Wine sync: `WINAPP_SYNC=fsync ./winrun run App.exe` or `WINAPP_SYNC=esync`. Measured 1 Jan 2027 on a loaded machine, `hostname.exe` median 4.94 s with fsync and 4.96 s with esync against 5.05 s plain Wine, seven interleaved runs each. Not default: fsync needs a recent kernel, esync needs a high file-descriptor limit.
+- Setup strips unneeded symbols from Wine ELF files when `strip` is present: 47 files, about 1.5 MB saved, measured 1 Jan 2027. PE DLLs are left alone.
 - `winemenubuilder.exe` is disabled; no menu-builder process runs for a test prefix.
 
 ## Measured results
@@ -43,8 +45,8 @@ Measured 31 December 2026 to 1 January 2027.
 | Display and audio services | About 78 MB PSS at 1024x600 |
 | Wine disk, trimmed | About 645 MB (817 MB before trim) |
 | Prefix disk after dedupe | About 29 MB extra (334 MB before, 305 MB hardlinked) |
-| Installed total, default | About 674 MB, against about 1.15 GB plain Wine measured |
-| Installed total, `--slim` | About 380 MB, 64-bit apps only |
+| Installed total, default | About 673 MB, against about 1.15 GB plain Wine measured |
+| Installed total, `--slim` | About 379 MB, 64-bit apps only |
 | Public repository | About 1.1 MB |
 
 The public repository stays small because Wine, the prefix, and test apps are not committed.
