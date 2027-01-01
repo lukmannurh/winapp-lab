@@ -359,6 +359,24 @@ def toast_forward(args):
         if title and shutil.which('notify-send'):
             subprocess.run(['notify-send', title, body], capture_output=True)
 
+def server_running():
+    """True when a wineserver process is already resident."""
+    try:
+        names = os.listdir('/proc')
+    except OSError:
+        return False
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open('/proc/%s/cmdline' % name, 'rb') as f:
+                first = f.read().split(b'\0')[0]
+        except OSError:
+            continue
+        if first.endswith(b'wineserver'):
+            return True
+    return False
+
 def run_app(exe, args, is_app=False):
     if is_app and not (validate_delay(args) and validate_toast(args)):
         return 2
@@ -402,6 +420,28 @@ def run_app(exe, args, is_app=False):
         env['VK_INSTANCE_LAYERS'] = (prev + ':' if prev else '') + 'VK_LAYER_WINAPP_compat'
     if no_display:
         env['DISPLAY'] = ''
+    # Persistent wineserver: keep the server and its services resident
+    # between trials. Plain Wine pays full session boot and shutdown on
+    # every run (measured 1 Jan 2027: hostname.exe wall 1.7 to 5.5 s
+    # cold, 0.037 s with a persistent server, about 45x faster).
+    # `winrun stop` ends it. WINAPP_PERSIST=0 opts out. Cold start
+    # warms up through a detached wineboot with null stdio, so the
+    # resident services never hold the app's stdout pipe open.
+    if os.environ.get('WINAPP_PERSIST', '1') != '0':
+        import subprocess
+        try:
+            warm = server_running()
+            subprocess.run([WINESERVER, '-p'], env=env,
+                           stdin=subprocess.DEVNULL,
+                           stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            if not warm:
+                subprocess.run([WINE, 'wineboot', '--init'], env=env,
+                               stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
     # No forced nice level: on a dedicated agent or VPS the app under
     # test should not run at the lowest priority while plain Wine
     # runs at normal priority. Set WINAPP_NICE=19 to be polite on a

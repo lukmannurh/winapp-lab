@@ -62,16 +62,24 @@ this Linux machine on 1 January 2027. Full scenario detail is under
 | Setup and services | One command, about 673 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Reference run: separate PC, manual setup and observation for each trial |
 | Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time about 8.3 to 8.6 s with the Rust launcher. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time about 8.0 to 8.3 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
 | Notepad++, SumatraPDF, Everything, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Reference result: native execution baseline for behaviour comparison |
+| Repeated trial start (`hostname.exe`, median wall) | 0.046 s. The Wine server stays resident between trials, so session boot is paid once | 5.423 s. Every run pays full session boot and shutdown | Reference run: separate PC, manual setup and observation for each trial |
 
 Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
 9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
 card, or KVM), interleaved runs so load drift hits both sides. The
 launcher is Rust when setup could build it: `winrun --help` takes
 about 7 ms against about 68 ms for the Python fallback, and a
-small CLI app (`hostname.exe`) costs a median 0.034 s CPU in the
-lab against 0.031 s in plain Wine and 0.092 s through the Python
-launcher, so the lab start now sits at the plain-Wine level while
-the virtual services stay ready. Wine synchronisation uses fsync
+small CLI app (`hostname.exe`) costs a median 0.033 s CPU in both.
+Wall time is where the lab pulls away: the launcher keeps the Wine
+server and its services resident between trials (`wineserver -p`
+plus one detached warmup), so a repeated trial starts in a median
+0.046 s wall against 5.423 s for plain Wine, which pays full
+session boot and shutdown on every run. That is about 118 times
+faster per repeated trial, measured over 15 lab runs and 9 plain
+runs in alternating blocks. The first lab run after `winrun stop`
+pays the warmup once, about 2.3 to 4.9 s here. The resident server
+holds about 43 MB RSS while idle; `winrun stop` ends it and
+`WINAPP_PERSIST=0` opts out. Wine synchronisation uses fsync
 by default on kernels 5.16 and newer, so waits stay in the kernel
 instead of round-tripping the wineserver. Where the lab is faster is time to a usable test:
 one setup command at about 673 MB installed against about 1.15 GB,

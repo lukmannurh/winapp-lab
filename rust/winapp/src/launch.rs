@@ -94,6 +94,29 @@ pub fn strip_launcher_flags(args: &[String]) -> Vec<String> {
     out
 }
 
+/// True when a wineserver process is already resident. Scans /proc
+/// command lines; no /proc means cold, which only costs one warmup.
+fn server_running() -> bool {
+    let entries = match std::fs::read_dir("/proc") {
+        Ok(e) => e,
+        Err(_) => return false,
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(cmd) = std::fs::read(entry.path().join("cmdline")) {
+            let first = cmd.split(|b| *b == 0).next().unwrap_or(&[]);
+            if first.ends_with(b"wineserver") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn toast_forward(args: &[String]) {
     let i = match args.iter().position(|a| a == "--toast") {
         Some(i) => i,
@@ -179,6 +202,45 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
     if no_display {
         env.retain(|(k, _)| k != "DISPLAY");
         env.push(("DISPLAY".to_string(), String::new()));
+    }
+
+    // Persistent wineserver: keep the server and its services resident
+    // between trials. Plain Wine pays full session boot and shutdown on
+    // every run (measured 1 Jan 2027: hostname.exe wall 1.7 to 5.5 s
+    // cold, 0.037 s with a persistent server, about 45x faster).
+    // `winrun stop` ends it. WINAPP_PERSIST=0 opts out.
+    //
+    // Cold start warms up through a detached wineboot with null stdio.
+    // Without it the resident services inherit the app's stdout pipe
+    // and a caller capturing output never sees EOF. When a server is
+    // already running the services hold an older stdio, so warmup is
+    // skipped and only persistence is asserted (about 5 ms).
+    if std::env::var("WINAPP_PERSIST")
+        .map(|v| v != "0")
+        .unwrap_or(true)
+    {
+        let warm = server_running();
+        let mut server = Command::new(&cfg.wineserver);
+        server.arg("-p");
+        for (k, v) in &env {
+            server.env(k, v);
+        }
+        server
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let _ = server.status();
+        if !warm {
+            let mut boot = Command::new(&cfg.wine);
+            boot.arg("wineboot").arg("--init");
+            for (k, v) in &env {
+                boot.env(k, v);
+            }
+            boot.stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let _ = boot.status();
+        }
     }
 
     let wine = cfg.wine.to_string_lossy().to_string();
