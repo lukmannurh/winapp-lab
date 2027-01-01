@@ -2,7 +2,7 @@
 name = "winapp"
 version = "0.1.0"
 edition = "2021"
-description = "Windows App Lab launcher and setup, single binary"
+description = "WinRun Lab launcher and setup, single binary"
 license = "MIT"
 
 [[bin]]

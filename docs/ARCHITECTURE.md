@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Architecture</h1>
   <p><strong>One entry point around Wine and substitute Linux services.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
 </div>
 
 ## Overview

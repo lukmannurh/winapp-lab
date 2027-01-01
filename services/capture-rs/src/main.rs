@@ -1,4 +1,4 @@
-// Native virtual capture for Windows App Lab.
+// Native virtual capture for WinRun Lab.
 //
 // Replaces the ffmpeg x11grab pipe with one process that reads the Xvfb
 // framebuffer through MIT-SHM. The X server writes each frame straight into

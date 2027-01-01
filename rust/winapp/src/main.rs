@@ -1,19 +1,19 @@
-//! Single entry point for Windows App Lab.
+//! Single entry point for WinRun Lab.
 
 use winapp::{audio, capture, cfg, display, doctor, launch, proxy, setup};
 
 use std::process::Command;
 
-const DOC: &str = "Single entry point for Windows App Lab.
+const DOC: &str = "Single entry point for WinRun Lab.
 
 Commands:
   winrun setup [args]      one-command setup: system tools, pinned Wine,
                            isolated prefix, doctor
-  winrun doctor            check package, tools, hardware, services
+  winrun doctor [--json]   check package, tools, hardware, services
   winrun run <exe> [args]  run a Windows app in the test prefix
   winrun services audio    start PipeWire virtual speaker and microphone
   winrun services display  start Xvfb, or Xorg dummy dual display with --dual
-  winrun probe             light capability matrix, starts no service
+  winrun probe [--json]    light capability matrix, starts no service
   winrun capture <out.mp4> [seconds]
   winrun vcapture [--frames N] [--fps N] [--out frames.jsonl]
                            record the virtual display from the Linux side
@@ -63,8 +63,17 @@ fn run(argv: &[String]) -> i32 {
 
     match cmd {
         "setup" => setup::run(&cfg, &rest),
-        "doctor" => doctor::doctor(&cfg),
-        "probe" => doctor::probe(&cfg),
+        "doctor" | "probe" => {
+            if !(rest.is_empty() || rest == ["--json"]) {
+                eprintln!("winrun {} [--json]", cmd);
+                return 2;
+            }
+            if cmd == "doctor" {
+                doctor::doctor(&cfg, rest.len() == 1)
+            } else {
+                doctor::probe(&cfg, rest.len() == 1)
+            }
+        }
         "run" => {
             // Lab flags may come before or after the exe:
             // winrun run --no-display App.exe -b ... works like

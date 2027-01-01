@@ -1,4 +1,4 @@
-/* winapp-lab Vulkan compatibility layer (MIT).
+/* winrun-lab Vulkan compatibility layer (MIT).
  *
  * Why: Blender 5.3.1 GUI with the Vulkan backend exits silently in
  * Wine 12.0-rc2 on lavapipe. Trace (WINEDEBUG=+vulkan, 1 Jan 2027):
@@ -80,7 +80,7 @@ void* vkGetDeviceProcAddr(VkHandle dev,const char*name){return my_GetDeviceProcA
 VkResult vkEnumerateInstanceLayerProperties(uint32_t*count,VkLayerProperties*props){
   if(!props){*count=1;return 0;}
   if(*count<1)return 5;
-  memset(props,0,sizeof(*props));*count=1;strcpy(props[0].layerName,"VK_LAYER_WINAPP_compat");props[0].specVersion=(1<<22)|(3<<12);props[0].implementationVersion=1;strcpy(props[0].description,"winapp-lab Vulkan compat");
+  memset(props,0,sizeof(*props));*count=1;strcpy(props[0].layerName,"VK_LAYER_WINAPP_compat");props[0].specVersion=(1<<22)|(3<<12);props[0].implementationVersion=1;strcpy(props[0].description,"winrun-lab Vulkan compat");
   /* specVersion/description offsets differ; loader reads struct with fields: layerName[256], specVersion, implementationVersion, description[256] */
   return 0;
 }

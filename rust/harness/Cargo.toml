@@ -3,7 +3,7 @@ name = "harness"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Wine test harness and FFmpeg substitute backend for Windows App Lab"
+description = "Wine test harness and FFmpeg substitute backend for WinRun Lab"
 
 [[bin]]
 name = "wine-harness"

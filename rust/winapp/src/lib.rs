@@ -1,4 +1,4 @@
-//! Shared modules for the Windows App Lab binaries.
+//! Shared modules for the WinRun Lab binaries.
 //!
 //! Everything here uses the Rust standard library only. No crate is
 //! downloaded at build time, so an offline host can build the tree.

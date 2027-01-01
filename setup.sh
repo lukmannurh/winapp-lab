@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-command setup for Windows App Lab: ./setup.sh
+# One-command setup for WinRun Lab: ./setup.sh
 # Bootstraps Python 3 if needed, then hands over to setup.py, which
 # installs missing system tools, downloads the pinned portable Wine
 # build with SHA-256 verification, creates the isolated prefix, and

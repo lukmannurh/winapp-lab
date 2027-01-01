@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Wine Patches</h1>
   <p><strong>Small local patches built from Wine source.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="../docs/ARCHITECTURE.md">Architecture</a> · <a href="../docs/EVIDENCE.md">Evidence</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="../docs/ARCHITECTURE.md">Architecture</a> · <a href="../docs/EVIDENCE.md">Evidence</a></p>
 </div>
 
 ## Patches

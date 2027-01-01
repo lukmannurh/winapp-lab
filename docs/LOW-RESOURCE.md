@@ -1,14 +1,14 @@
 <div align="center">
   <h1>Low-Resource Profile</h1>
   <p><strong>Light defaults for small Linux machines and agents.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a></p>
 </div>
 
 ## Scope
 
 This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
-Context: the figures below are the test environment on Linux. Windows App Lab does not install Windows. These figures are not an app requirement. The app under test needs its own RAM and disk on top.
+Context: the figures below are the test environment on Linux. WinRun Lab does not install Windows. These figures are not an app requirement. The app under test needs its own RAM and disk on top.
 
 The target is a Linux machine without a GPU, with about 512 MB RAM for light apps, limited CPU, and limited disk. That target has not been proven on a real 512 MB machine. Large apps need their own RAM on top: Blender peaked at about 0.7 GB RSS for a background render here.
 

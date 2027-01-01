@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Setup</h1>
   <p><strong>One command installs every requirement.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-Resource</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-Resource</a></p>
 </div>
 
 ## Scope
@@ -11,8 +11,8 @@ This project has only been tried in Muse on one Linux machine. It has not been p
 ## One command
 
 ```bash
-git clone https://github.com/lukmannurh/winapp-lab.git
-cd winapp-lab
+git clone https://github.com/lukmannurh/winrun-lab.git
+cd winrun-lab
 ./setup.sh
 ```
 

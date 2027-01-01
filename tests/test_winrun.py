@@ -143,3 +143,34 @@ class CaptureSizeTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class JsonOutputTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_doctor_json_parses(self):
+        import contextlib, io, json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.m.doctor(as_json=True)
+        d = json.loads(buf.getvalue())
+        self.assertEqual(d['tool'], 'winrun-lab')
+        self.assertEqual(d['command'], 'doctor')
+        self.assertEqual(d['total'], len(d['checks']))
+        self.assertTrue(d['info'])
+
+    def test_probe_json_parses(self):
+        import contextlib, io, json
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = self.m.probe(as_json=True)
+        d = json.loads(buf.getvalue())
+        self.assertEqual(rc, 0)
+        self.assertEqual(d['command'], 'probe')
+        self.assertGreaterEqual(len(d['rows']), 10)
+
+    def test_bad_json_flag_rejected(self):
+        self.assertEqual(self.m.main(['doctor', '--bogus']), 2)
+        self.assertEqual(self.m.main(['probe', 'x']), 2)

@@ -391,7 +391,7 @@ fn download(url: &str, dest: &Path) -> Result<(), String> {
             "--connect-timeout",
             "30",
             "-A",
-            "winapp-lab",
+            "winrun-lab",
             "-o",
             &part.to_string_lossy(),
             url,
@@ -927,7 +927,7 @@ fn build_vk_compat(cfg: &Config, check_only: bool) {
                 (
                     "description".to_string(),
                     Value::Str(
-                        "winapp-lab Vulkan compat: hide VK_KHR_maintenance4 (Wine thunk crash)"
+                        "winrun-lab Vulkan compat: hide VK_KHR_maintenance4 (Wine thunk crash)"
                             .to_string(),
                     ),
                 ),
@@ -1082,7 +1082,7 @@ pub fn run(cfg: &Config, args: &[String]) -> i32 {
     };
 
     if !cfg!(target_os = "linux") {
-        println!("Windows App Lab setup supports Linux only.");
+        println!("WinRun Lab setup supports Linux only.");
         return 2;
     }
     if !cfg!(target_arch = "x86_64") && !opts.system_wine {
@@ -1126,7 +1126,7 @@ pub fn run(cfg: &Config, args: &[String]) -> i32 {
         return if ok { 0 } else { 1 };
     }
     log("doctor", "run ./winrun doctor");
-    let doctor_code = crate::doctor::doctor(cfg);
+    let doctor_code = crate::doctor::doctor(cfg, false);
     ok = ok && doctor_code == 0;
     println!(
         "setup {}",

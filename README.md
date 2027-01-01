@@ -1,34 +1,52 @@
 <div align="center">
-  <img src="assets/logo.svg" alt="Windows App Lab logo" width="96" height="96">
-  <h1>Windows App Lab</h1>
-  <p><strong>Test Windows desktop applications on Linux with Wine.</strong></p>
-  <p>One entry point, virtual services, local Wine patches, and counted evidence for Muse and other agents.</p>
+  <img src="assets/logo.svg" alt="WinRun Lab logo" width="96" height="96">
+  <h1>WinRun Lab</h1>
+  <p><strong>Test Windows desktop apps on a Linux agent, VPS, or server. No Windows, no display, no GPU.</strong></p>
+  <p>Wine plus the missing test services: virtual display, virtual audio, software Vulkan, frame capture, and counted evidence an agent can parse.</p>
   <p>
-    <a href="https://github.com/lukmannurh/winapp-lab"><img src="https://img.shields.io/badge/platform-Linux-333333?style=flat-square" alt="Platform: Linux"></a>
+    <a href="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml"><img src="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/lukmannurh/winrun-lab/stargazers"><img src="https://img.shields.io/github/stars/lukmannurh/winrun-lab?style=flat-square" alt="GitHub stars"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT%20and%20LGPL--2.1--or--later-333333?style=flat-square" alt="License: MIT and LGPL-2.1 or later"></a>
+    <img src="https://img.shields.io/badge/platform-Linux-333333?style=flat-square" alt="Platform: Linux">
   </p>
   <p>
-    <a href="#why-windows-app-lab">Why</a> ·
+    <a href="#why-winrun-lab">Why</a> ·
     <a href="#features">Features</a> ·
     <a href="#installation">Installation</a> ·
     <a href="#usage">Usage</a> ·
-    <a href="#documentation">Documentation</a> ·
+    <a href="docs/COMPARISON.md">Comparison</a> ·
+    <a href="AGENTS.md">For agents</a> ·
     <a href="#contributing">Contributing</a>
   </p>
 </div>
 
-## Why Windows App Lab
+```bash
+git clone https://github.com/lukmannurh/winrun-lab.git
+cd winrun-lab
+./setup.sh
+./winrun doctor --json
+./winrun run /path/to/App.exe
+```
+
+Proven on this machine, 1 January 2027: Blender 5.3.1 GUI on OpenGL
+and Vulkan, Luke Capture, Notepad++, SumatraPDF, and PuTTY Plink.
+About 674 MB installed, 380 MB in the slim profile. Renamed from
+`winapp-lab` so it is not confused with WinApps or WinAppDriver; the
+command was always `winrun`. If this saves you a Windows machine,
+a star helps other agent builders find it.
+
+## Why WinRun Lab
 
 This lab is for an agent on a Linux machine with no Windows, no
 display, no sound card, and no GPU. That machine cannot start a
 Windows app, click its GUI, hear it, record it, or prove what it did.
-Windows App Lab supplies those missing test services around Wine, so
+WinRun Lab supplies those missing test services around Wine, so
 the agent can run the app and collect evidence on the machine it
 already has. That is the whole point: test a desktop app on an agent
 machine, a VPS, or a Linux server. If a test needs real hardware,
 manual testing on a real Windows desktop is the right route instead.
 
-![How Windows App Lab fits together](assets/architecture.svg)
+![How WinRun Lab fits together](assets/architecture.svg)
 
 The lab does not install Windows. It runs the app on Linux through
 Wine and adds the missing test services. Plain Wine is the same base
@@ -39,7 +57,7 @@ this Linux machine on 1 January 2027. Full scenario detail is under
 
 ![Installed size compared with plain Wine, and the five apps tested in the lab](assets/comparison.svg)
 
-|  | Windows App Lab | Plain Wine | Real Windows PC |
+|  | WinRun Lab | Plain Wine | Real Windows PC |
 | --- | --- | --- | --- |
 | Setup and services | One command, about 674 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Manual testing on that PC |
 | Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time 8.5 to 9.3 s. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time 8.0 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
@@ -79,6 +97,7 @@ does not claim them.
 - [Usage](#usage)
 - [Tested apps](#tested-apps)
 - [Architecture](#architecture)
+- [Comparison](docs/COMPARISON.md)
 - [Documentation](#documentation)
 - [Notes](#notes)
 - [Contributing](#contributing)
@@ -102,8 +121,8 @@ does not claim them.
 One command installs everything:
 
 ```bash
-git clone https://github.com/lukmannurh/winapp-lab.git
-cd winapp-lab
+git clone https://github.com/lukmannurh/winrun-lab.git
+cd winrun-lab
 ./setup.sh
 ```
 
@@ -140,10 +159,13 @@ See [docs/SETUP.md](docs/SETUP.md) for the full setup contract.
 
 ## Usage
 
-Check the host and required tools:
+Check the host and required tools. Add `--json` when an agent or CI
+job reads the result; `probe --json` works the same way:
 
 ```bash
 ./winrun doctor
+./winrun doctor --json
+./winrun probe --json
 ```
 
 Run a Windows application:
@@ -317,6 +339,8 @@ before extraction, rejects unsafe archive member names and links, then runs
 
 ## Documentation
 
+- [For agents](AGENTS.md)
+- [Comparison with WinApps, Bottles, WineBot, and plain Wine](docs/COMPARISON.md)
 - [Setup](docs/SETUP.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Capture, GPU, and audio](docs/CAPTURE.md)
@@ -338,11 +362,11 @@ Wine is not a full sandbox. Do not run untrusted binaries. Do not download Micro
 
 Keep changes small and focused. State the app, command, host, scenario count, pass count, fail count, and untestable count. Separate Wine evidence, substitute-service evidence, code inference, and real Windows evidence.
 
-Do not add a service, framework, or abstraction without a measured need. Keep the default profile light on RAM, CPU, and disk.
+Do not add a service, framework, or abstraction without a measured need. Keep the default profile light on RAM, CPU, and disk. Full rules: [CONTRIBUTING.md](CONTRIBUTING.md). App reports are welcome through the issue templates, pass or fail.
 
 ## Acknowledgements
 
-Windows App Lab builds on Wine, Mesa, PipeWire, FFmpeg, and Xorg. The documentation structure was adapted for this project from the public repository layout of [grapedjuice/aeri](https://github.com/grapedjuice/aeri). No Aeri text or assets are included.
+WinRun Lab builds on Wine, Mesa, PipeWire, FFmpeg, and Xorg. The documentation structure was adapted for this project from the public repository layout of [grapedjuice/aeri](https://github.com/grapedjuice/aeri). No Aeri text or assets are included.
 
 ## License
 

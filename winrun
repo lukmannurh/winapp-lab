@@ -1,14 +1,14 @@
 #!/usr/bin/env -S python3 -S
-"""Single entry point for Windows App Lab.
+"""Single entry point for WinRun Lab.
 
 Commands:
   winrun setup [args]      one-command setup: system tools, pinned Wine,
                            isolated prefix, doctor (see setup.py)
-  winrun doctor            check package, tools, hardware, services
+  winrun doctor [--json]   check package, tools, hardware, services
   winrun run <exe> [args]  run a Windows app in the test prefix
   winrun services audio    start PipeWire virtual speaker and microphone
   winrun services display  start Xvfb, or Xorg dummy dual display with --dual
-  winrun probe             light capability matrix, starts no service
+  winrun probe [--json]    light capability matrix, starts no service
   winrun capture <out.mp4> [seconds]
   winrun vcapture [--frames N] [--fps N] [--out frames.jsonl]
                            record the virtual display from the Linux side
@@ -332,34 +332,48 @@ def run_app(exe, args, is_app=False):
     # exit code is Wine's own.
     os.execvpe(WINE, [WINE, exe] + args, env)
 
-def doctor():
+def doctor(as_json=False):
     import shutil
     checks = []
+    info = []
     def add(name, ok, detail):
         checks.append((name, ok, detail))
-        print(('PASS' if ok else 'FAIL'), name, '-', detail)
+        if not as_json:
+            print(('PASS' if ok else 'FAIL'), name, '-', detail)
+    def note(kind, name, detail):
+        info.append((kind, name, detail))
+        if not as_json:
+            print('INFO', kind, name, detail)
     add('wine', os.path.exists(WINE) or bool(shutil.which('wine')), WINE if os.path.exists(WINE) else (shutil.which('wine') or 'not found'))
-    print('INFO prefix', PREFIX, 'ready' if os.path.exists(os.path.join(PREFIX,'system.reg')) else 'will be created on first run')
+    note('prefix', PREFIX, 'ready' if os.path.exists(os.path.join(PREFIX,'system.reg')) else 'will be created on first run')
     for dll in ('mfreadwrite.dll', 'winhttp.dll'):
         p = os.path.join(PREFIX, 'drive_c/windows/system32', dll)
-        print('INFO patch', dll, 'present' if os.path.exists(p) else 'not built, see patches/')
-    print('INFO explorer balloon patch', 'present' if os.path.exists(os.path.join(ROOT,'runtime/wine/lib/wine/x86_64-windows/explorer.exe')) else 'not built, see patches/explorer-patch')
+        note('patch', dll, 'present' if os.path.exists(p) else 'not built, see patches/')
+    note('explorer balloon patch', 'explorer.exe', 'present' if os.path.exists(os.path.join(ROOT,'runtime/wine/lib/wine/x86_64-windows/explorer.exe')) else 'not built, see patches/explorer-patch')
     for tool in ('ffmpeg', 'ffprobe', 'Xvfb', 'xdotool', 'xdpyinfo', 'pipewire', 'pactl', 'vulkaninfo'):
         add('tool ' + tool, shutil.which(tool) is not None, shutil.which(tool) or 'not found')
     for dev in ('/dev/snd', '/dev/dri', '/dev/kvm'):
-        print('INFO hardware', dev, 'present' if os.path.exists(dev) else 'absent, native proof is not possible here')
+        note('hardware', dev, 'present' if os.path.exists(dev) else 'absent, native proof is not possible here')
     p = sum(1 for _, ok, _ in checks if ok)
-    print(f'doctor {p}/{len(checks)} passed')
+    if as_json:
+        import json
+        print(json.dumps({'tool': 'winrun-lab', 'command': 'doctor',
+            'passed': p, 'total': len(checks),
+            'checks': [{'name': n, 'ok': ok, 'detail': d} for n, ok, d in checks],
+            'info': [{'kind': k, 'name': n, 'detail': d} for k, n, d in info]}))
+    else:
+        print(f'doctor {p}/{len(checks)} passed')
     return 0 if p == len(checks) else 1
 
 
-def probe():
+def probe(as_json=False):
     """Light capability matrix. Starts no display, audio, or Wine."""
     import shutil
     rows = []
     def add(name, status, detail):
         rows.append((name, status, detail))
-        print(f'{status:9} {name} - {detail}')
+        if not as_json:
+            print(f'{status:9} {name} - {detail}')
     for dev, label in (('/dev/dri','GPU device'), ('/dev/snd','sound device'), ('/dev/kvm','KVM device')):
         add(label, 'PRESENT' if os.path.exists(dev) else 'ABSENT', dev)
     icd_dir = '/usr/share/vulkan/icd.d'
@@ -375,7 +389,13 @@ def probe():
     for tool in ('pipewire','pactl','ffmpeg','Xvfb'):
         add('tool ' + tool, 'PRESENT' if shutil.which(tool) else 'ABSENT', shutil.which(tool) or 'not found')
     add('virtual mic/speaker', 'VIRTUAL', 'PipeWire war_speaker/war_mic via winrun services audio')
-    print(f'probe {len(rows)} rows; virtual and software paths are not real hardware')
+    if as_json:
+        import json
+        print(json.dumps({'tool': 'winrun-lab', 'command': 'probe',
+            'rows': [{'name': n, 'status': s, 'detail': d} for n, s, d in rows],
+            'note': 'virtual and software paths are not real hardware'}))
+    else:
+        print(f'probe {len(rows)} rows; virtual and software paths are not real hardware')
     return 0
 
 def main(argv):
@@ -386,10 +406,11 @@ def main(argv):
     if cmd == 'setup':
         return subprocess.run([sys.executable,
                                os.path.join(ROOT, 'setup.py')] + rest).returncode
-    if cmd == 'doctor':
-        return doctor()
-    if cmd == 'probe':
-        return probe()
+    if cmd in ('doctor', 'probe'):
+        if rest not in ([], ['--json']):
+            print(f'winrun {cmd} [--json]', file=sys.stderr)
+            return 2
+        return doctor(rest == ['--json']) if cmd == 'doctor' else probe(rest == ['--json'])
     if cmd == 'run':
         # Lab flags may come before or after the exe:
         # winrun run --no-display App.exe -b ... works like

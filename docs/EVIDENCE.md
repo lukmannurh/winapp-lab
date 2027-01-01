@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Evidence</h1>
   <p><strong>Counted results from one Linux machine.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="CAPTURE.md">Capture</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
 </div>
 
 ## Test machine
@@ -10,7 +10,7 @@ Measured 31 December 2026 in Muse on one Linux machine with 1.5 shared CPU and 8
 
 This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
-Context: measured figures are the Linux test environment and the app workload named in each row. Windows App Lab does not install Windows. Published figures for a Windows PC are the app publisher's requirements, not a measurement here and not an operating-system install specification.
+Context: measured figures are the Linux test environment and the app workload named in each row. WinRun Lab does not install Windows. Published figures for a Windows PC are the app publisher's requirements, not a measurement here and not an operating-system install specification.
 
 ## Counted scenarios
 

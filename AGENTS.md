@@ -1,0 +1,31 @@
+# WinRun Lab for agents
+
+You are on Linux with no Windows, display, sound card, or GPU.
+WinRun Lab runs a Windows desktop app through Wine and returns
+evidence you can count.
+
+## Fast path
+
+```bash
+./setup.sh
+./winrun doctor --json
+./winrun probe --json
+./winrun run /path/to/App.exe
+./winrun vcapture --frames 30 --fps 10 --out frames.jsonl
+./winrun stop
+```
+
+## Rules
+
+- Read `doctor --json` and `probe --json` before claiming a
+  capability. `ABSENT` and `WINE-NO` rows are facts, not bugs to hide.
+- Count scenarios. Record pass, fail, and untestable with a reason.
+  A live process alone is not a pass; keep the screenshot or frame
+  data that proves the app drew what you claim.
+- Virtual display, virtual audio, lavapipe, and vcapture prove Wine
+  and substitute-service behaviour. They do not prove real Windows,
+  a real GPU, DXGI Desktop Duplication, Windows Graphics Capture,
+  or a real microphone and speaker.
+- Keep it light: CLI mode when possible, `--no-display` for
+  background work, one render thread, audio only when needed.
+- Never run an untrusted binary. Wine is not a sandbox.

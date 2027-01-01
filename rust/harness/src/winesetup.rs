@@ -60,7 +60,7 @@ fn download(url: &str, dest: &Path) -> Result<PathBuf, String> {
             "--max-filesize",
             &MAX_DOWNLOAD.to_string(),
             "-A",
-            "winapp-lab",
+            "winrun-lab",
             "-o",
             &part.to_string_lossy(),
             url,

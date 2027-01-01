@@ -35,7 +35,7 @@ def download(url, dest):
     part = tar + '.part'
     os.makedirs(dest, exist_ok=True)
     print(f'unduh {url}')
-    req = urllib.request.Request(url, headers={'User-Agent': 'winapp-lab'})
+    req = urllib.request.Request(url, headers={'User-Agent': 'winrun-lab'})
     done = 0
     with urllib.request.urlopen(req, timeout=60) as resp, \
             open(part, 'wb') as out:

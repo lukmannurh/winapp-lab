@@ -1,0 +1,23 @@
+name: Bug
+description: Something in WinRun Lab itself is broken
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Smallest reproduction
+      placeholder: Exact commands, in order
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host and doctor output
+      description: Paste ./winrun doctor --json output

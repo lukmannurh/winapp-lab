@@ -1,0 +1,31 @@
+name: App test report
+description: A Windows app that passes, fails, or cannot be tested in WinRun Lab
+title: "[app] "
+labels: ["app-report"]
+body:
+  - type: input
+    id: app
+    attributes:
+      label: App and version
+      placeholder: Blender 5.3.1 Windows x64 portable
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Exact command
+      placeholder: ./winrun run /path/to/App.exe
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: Scenario count, pass, fail, untestable, exit code, screenshot or frame data. A live process alone is not a pass.
+    validations:
+      required: true
+  - type: textarea
+    id: host
+    attributes:
+      label: Host
+      description: Linux distribution, CPU, RAM, GPU or none, output of ./winrun doctor --json

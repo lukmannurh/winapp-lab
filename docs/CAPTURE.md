@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Capture, GPU, and Audio</h1>
   <p><strong>What works on a headless Linux machine, and what needs real Windows.</strong></p>
-  <p><a href="../README.md">Windows App Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
+  <p><a href="../README.md">WinRun Lab</a> · <a href="ARCHITECTURE.md">Architecture</a> · <a href="EVIDENCE.md">Evidence</a> · <a href="LOW-RESOURCE.md">Low-resource profile</a></p>
 </div>
 
 ## Scope

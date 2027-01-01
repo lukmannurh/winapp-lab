@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-command setup for Windows App Lab.
+"""One-command setup for WinRun Lab.
 
     ./setup.sh            install missing system tools, download the pinned
                           portable Wine build, verify its SHA-256, create
@@ -215,7 +215,7 @@ def safe_members(tf, dest):
 def download(url, dest):
     part = dest + ".part"
     log("wine", f"download {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "winapp-lab"})
+    req = urllib.request.Request(url, headers={"User-Agent": "winrun-lab"})
     done = 0
     with urllib.request.urlopen(req) as resp, open(part, "wb") as out:
         total = int(resp.headers.get("Content-Length") or 0)
@@ -500,7 +500,7 @@ def build_vk_compat(check_only):
             "name": "VK_LAYER_WINAPP_compat", "type": "INSTANCE",
             "library_path": "./libvk_compat.so", "api_version": "1.3.0",
             "implementation_version": "1",
-            "description": "winapp-lab Vulkan compat: hide VK_KHR_maintenance4 (Wine thunk crash)",
+            "description": "winrun-lab Vulkan compat: hide VK_KHR_maintenance4 (Wine thunk crash)",
             "functions": {"vkGetInstanceProcAddr": "vkGetInstanceProcAddr",
                           "vkGetDeviceProcAddr": "vkGetDeviceProcAddr"}}}, f)
     log("vk-compat", f"compiled with {cc}, {os.path.getsize(dst)} bytes")
@@ -554,7 +554,7 @@ def free_mb(path):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Windows App Lab setup")
+    ap = argparse.ArgumentParser(description="WinRun Lab setup")
     ap.add_argument("--check", action="store_true",
                     help="report missing pieces, change nothing")
     ap.add_argument("--skip-system", action="store_true",
@@ -571,7 +571,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     if platform.system() != "Linux":
-        print("Windows App Lab setup supports Linux only.")
+        print("WinRun Lab setup supports Linux only.")
         return 2
     if platform.machine() not in ("x86_64", "AMD64") and not a.system_wine:
         print(f"Pinned Wine build is x86_64; this machine is "
