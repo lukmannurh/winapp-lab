@@ -14,10 +14,13 @@ use std::time::Instant;
 const MAX_ANIM: usize = 3_840 * 2_160 * 4;
 
 pub fn capture_mp4(cfg: &Config, out: &Path, seconds: u32) -> i32 {
-    if let Err(e) = display::ensure_display(cfg, false) {
-        eprintln!("winrun: {}", e);
-        return 1;
-    }
+    let _owned = match display::ensure_display_owned(cfg, false) {
+        Ok(guard) => guard,
+        Err(e) => {
+            eprintln!("winrun: {}", e);
+            return 1;
+        }
+    };
     let (w, h) = display::display_size(cfg);
     let size = format!("{}x{}", w, h);
     let out_abs = std::path::absolute(out)
@@ -208,10 +211,13 @@ pub fn vcapture(cfg: &Config, args: &[String]) -> i32 {
             return 2;
         }
     };
-    if let Err(e) = display::ensure_display(cfg, false) {
-        eprintln!("winrun: {}", e);
-        return 1;
-    }
+    let _owned = match display::ensure_display_owned(cfg, false) {
+        Ok(guard) => guard,
+        Err(e) => {
+            eprintln!("winrun: {}", e);
+            return 1;
+        }
+    };
     // Capture the live screen unless the caller asked for an exact size.
     if !args.iter().any(|a| a == "--size") {
         let live = display::display_size(cfg);
