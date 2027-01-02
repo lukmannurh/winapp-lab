@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   launcher:
     runs-on: ubuntu-latest
@@ -48,3 +52,39 @@ jobs:
           cargo clippy --offline --workspace --all-targets -- -D warnings
       - name: Rust tests, offline, no crates
         run: cargo test --offline --workspace
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject committed credentials
+        run: |
+          set -euo pipefail
+          patterns='gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,}'
+          hits=$(grep -rInE --exclude-dir=.git --exclude-dir=target "$patterns" . || true)
+          if [ -n "$hits" ]; then
+            echo "credential-shaped text found:"
+            echo "$hits"
+            exit 1
+          fi
+          echo "no credential-shaped text in the tree"
+
+  release-build:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build every binary in release mode
+        run: cargo build --offline --release --workspace
+      - name: Start every binary and read its usage line
+        run: |
+          set -euo pipefail
+          for bin in winrun wine-harness wlab-capture; do
+            out=$(./target/release/$bin --help 2>&1 || true)
+            if [ -z "$out" ]; then
+              echo "$bin printed nothing on --help"
+              exit 1
+            fi
+            echo "$bin: $(echo "$out" | head -1)"
+          done
