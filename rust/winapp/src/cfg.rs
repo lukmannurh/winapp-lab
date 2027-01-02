@@ -531,7 +531,7 @@ mod tests {
         make(&base.join("bundled"), "wine");
         make(&base.join("bundled"), "wineserver");
         assert_eq!(
-            pick_pair_from(&bundled_wine, &bundled_server, &[b.clone()]),
+            pick_pair_from(&bundled_wine, &bundled_server, std::slice::from_ref(&b)),
             (bundled_wine, bundled_server)
         );
         std::fs::remove_dir_all(&base).ok();
