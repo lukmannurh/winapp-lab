@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import io
 import os
+import re
 import shutil
 import sys
 import subprocess
@@ -487,3 +488,43 @@ class CaptureSuffixTest(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual([c[-1] for c in calls],
                          ['/tmp/out.mp4', '/tmp/out.MKV', '/tmp/out.mov'])
+
+class LockTableTest(unittest.TestCase):
+    """The two launchers must guard the same commands.
+
+    The rule is written twice: GUARDED and JOINERS in winrun.py, and the
+    match arm in rust/winapp/src/main.rs plus joins_session in cfg.rs.
+    Two copies drift, so compare them instead of trusting the comments.
+    """
+
+    ROOT = ROOT
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def _rust(self, name):
+        path = os.path.join(self.ROOT, 'rust', 'winapp', 'src', name)
+        if not os.path.exists(path):
+            self.skipTest('rust sources not present')
+        return open(path).read()
+
+    def test_guarded_commands_match(self):
+        main_rs = self._rust('main.rs')
+        arm = re.search(r'^(\s*)"(\w+)"((?: *\| *"\w+")*) *=> *match *cfg::lock_instance',
+                        main_rs, re.M)
+        self.assertIsNotNone(arm, 'lock arm not found in main.rs')
+        rust = {arm.group(2)} | set(re.findall(r'"(\w+)"', arm.group(3)))
+        self.assertEqual(set(self.m.GUARDED), rust)
+        self.assertNotIn('stop', rust, 'stop must stay unlocked')
+
+    def test_joiners_match(self):
+        cfg_rs = self._rust('cfg.rs')
+        body = re.search(r'fn joins_session\(cmd: &str\) -> bool \{\s*(.+?)\n\}',
+                         cfg_rs, re.S)
+        self.assertIsNotNone(body, 'joins_session not found in cfg.rs')
+        rust = set(re.findall(r'"(\w+)"', body.group(1)))
+        self.assertEqual(set(self.m.JOINERS), rust)
+        self.assertTrue(rust.issubset(set(self.m.GUARDED)))
+        self.assertNotIn('setup', rust, 'setup owns the session, never joins')
+
