@@ -290,6 +290,88 @@ class RuntimeDirTest(unittest.TestCase):
         names = [c['name'] for c in json.loads(buf.getvalue())['checks']]
         self.assertIn('runtime dir', names)
 
+class InstanceLockTest(unittest.TestCase):
+    """Satu instance per runtime dir. Dua instance berbagi display,
+    port proxy, dan prefix, jadi yang kedua harus ditolak."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def setUp(self):
+        import tempfile
+        self.rt = tempfile.mkdtemp(prefix='winrun-lock-')
+        os.chmod(self.rt, 0o700)
+        self.lock = os.path.join(self.rt, 'instance.lock')
+        self.env = mock.patch.dict(os.environ, {'XDG_RUNTIME_DIR': self.rt})
+        self.env.start()
+        os.environ.pop('WINRUN_PARALLEL', None)
+
+    def tearDown(self):
+        self.env.stop()
+        os.environ.pop('WINRUN_PARALLEL', None)
+        shutil.rmtree(self.rt, ignore_errors=True)
+
+    def test_second_instance_is_refused(self):
+        held = self.m.lock_instance('run')
+        self.assertEqual(held[0], self.lock)
+        with self.assertRaises(SystemExit) as ctx:
+            self.m.lock_instance('run')
+        self.assertIn('another instance is running', str(ctx.exception))
+        self.m.release_instance(held)
+        self.assertFalse(os.path.exists(self.lock))
+
+    def test_capture_joins_a_running_session_but_not_setup(self):
+        held = self.m.lock_instance('run')
+        self.assertIsNone(self.m.lock_instance('capture'))
+        self.assertIsNone(self.m.lock_instance('vcapture'))
+        self.assertIsNone(self.m.lock_instance('services'))
+        with self.assertRaises(SystemExit):
+            self.m.lock_instance('setup')
+        self.m.release_instance(held)
+        held = self.m.lock_instance('setup')
+        with self.assertRaises(SystemExit):
+            self.m.lock_instance('capture')
+        self.m.release_instance(held)
+
+    def test_parallel_zero_keeps_the_lock(self):
+        os.environ['WINRUN_PARALLEL'] = '0'
+        held = self.m.lock_instance('run')
+        self.assertIsNotNone(held)
+        self.m.release_instance(held)
+
+    def test_release_keeps_a_successor_lock(self):
+        held = self.m.lock_instance('run')
+        with open(self.lock, 'w') as fh:
+            fh.write('%d %d capture\n' % (os.getpid(),
+                                           self.m._proc_start(os.getpid())))
+        self.m.release_instance(held)
+        self.assertTrue(os.path.exists(self.lock))
+
+    def test_stale_record_is_replaced(self):
+        # Pid yang tidak ada: proses sebelumnya mati tanpa menghapus berkas.
+        with open(self.lock, 'w') as fh:
+            fh.write('999999 1 run\n')
+        held = self.m.lock_instance('capture')
+        with open(self.lock) as fh:
+            self.assertTrue(fh.read().startswith('%d ' % os.getpid()))
+        self.m.release_instance(held)
+
+    def test_record_from_rust_launcher_is_honoured(self):
+        # Format berkas sama dengan peluncur Rust: pid, start, perintah.
+        # Rekaman milik proses hidup, jadi instance ini harus ditolak.
+        start = self.m._proc_start(os.getpid())
+        with open(self.lock, 'w') as fh:
+            fh.write('%d %d run\n' % (os.getpid(), start))
+        with self.assertRaises(SystemExit) as ctx:
+            self.m.lock_instance('run')
+        self.assertIn('another instance is running', str(ctx.exception))
+
+    def test_parallel_env_skips_the_lock(self):
+        os.environ['WINRUN_PARALLEL'] = '1'
+        self.assertIsNone(self.m.lock_instance('run'))
+        self.assertFalse(os.path.exists(self.lock))
+
 class PrefixMatchesTest(unittest.TestCase):
     """server_running harus cocok prefix, sama seperti peluncur Rust."""
 

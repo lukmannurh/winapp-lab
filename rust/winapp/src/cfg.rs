@@ -83,6 +83,141 @@ fn is_private_dir(path: &Path, uid: u32) -> bool {
     }
 }
 
+/// Single-instance guard.
+///
+/// Two winrun processes shared the display, the proxy port, and the Wine
+/// prefix. Their windows then mixed in one capture, and one instance
+/// reached the network through the other instance's proxy credentials.
+/// `setup` and `run` own the session. `capture`, `vcapture`, and
+/// `services` join a live session, because recording the running app
+/// is the normal workflow.
+/// This guard records the owner pid and its kernel start time, so a
+/// recycled pid does not look like a live owner.
+#[derive(Debug)]
+pub struct InstanceLock {
+    path: PathBuf,
+    body: String,
+}
+
+/// Field 22 of /proc/<pid>/stat: start time in clock ticks since boot.
+/// The comm field can contain spaces and parentheses, so parse from the
+/// last ')'.
+fn proc_start(pid: u32) -> Option<u64> {
+    let text = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    let after = text.rsplit_once(')')?.1;
+    after.split_whitespace().nth(19)?.parse().ok()
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        // Remove the file only while it still holds our record. A second
+        // process that found the record stale took the lock legitimately.
+        if std::fs::read_to_string(&self.path).ok().as_deref() == Some(self.body.as_str()) {
+            std::fs::remove_file(&self.path).ok();
+        }
+    }
+}
+
+impl InstanceLock {
+    pub fn owner(&self) -> (u32, String) {
+        let mut parts = self.body.split_whitespace();
+        let pid = parts
+            .next()
+            .and_then(|p| p.parse::<u32>().ok())
+            .unwrap_or(0);
+        let _start = parts.next();
+        let cmd = parts.next().unwrap_or("").to_string();
+        (pid, cmd)
+    }
+}
+
+/// Commands that observe or serve a running app instead of owning the
+/// session. Capture and services must stay usable while `run` holds the
+/// lock: recording the app is the normal workflow, not a second session.
+/// They still refuse while `setup` owns the lock, because setup rewrites
+/// the prefix and the runtime.
+fn joins_session(cmd: &str) -> bool {
+    matches!(cmd, "capture" | "vcapture" | "services")
+}
+
+/// Take the instance lock for `cmd`.
+///
+/// Returns Ok(None) when WINRUN_PARALLEL=1, so parallel runs stay
+/// possible on request, and when a joining command finds a live session
+/// it may observe. WINRUN_PARALLEL=0 keeps the lock, like the other
+/// WINAPP_* switches in this launcher.
+pub fn lock_instance(cmd: &str) -> Result<Option<InstanceLock>, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if std::env::var("WINRUN_PARALLEL")
+        .map(|v| v == "1")
+        .unwrap_or(false)
+    {
+        return Ok(None);
+    }
+    let dir = runtime_dir().map_err(|e| format!("runtime dir: {}", e))?;
+    let path = dir.join("instance.lock");
+    let me = std::process::id();
+    let my_start = proc_start(me)
+        .ok_or_else(|| "instance lock: cannot read own start time from /proc".to_string())?;
+    let body = format!("{} {} {}\n", me, my_start, cmd);
+    // A creator makes the file before it writes the record, so an empty
+    // or partial record gets a short grace period before it counts as
+    // stale. Without it, a second process could delete a live lock in
+    // the window between create and write.
+    let mut grace = 0;
+    for _ in 0..30 {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
+            Ok(mut file) => {
+                use std::io::Write;
+                file.write_all(body.as_bytes())
+                    .map_err(|e| format!("instance lock: {}", e))?;
+                return Ok(Some(InstanceLock { path, body }));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                let mut parts = text.split_whitespace();
+                let pid: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                let start: u64 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+                let raw_cmd = parts.next().unwrap_or("unknown");
+                let owner_cmd =
+                    if !raw_cmd.is_empty() && raw_cmd.chars().all(|c| c.is_ascii_alphanumeric()) {
+                        raw_cmd
+                    } else {
+                        "unknown"
+                    };
+                if pid != 0 && start != 0 && proc_start(pid) == Some(start) {
+                    if joins_session(cmd) && owner_cmd != "setup" {
+                        return Ok(None);
+                    }
+                    return Err(format!(
+                        "another instance is running (pid {}, command {}). \
+                         Stop it first: winrun stop. Parallel runs: set WINRUN_PARALLEL=1",
+                        pid, owner_cmd
+                    ));
+                }
+                if (pid == 0 || start == 0) && grace < 10 {
+                    grace += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    continue;
+                }
+                // Stale record: the pid is gone or was recycled. Remove
+                // it only while it still holds the record we read, so a
+                // successor that took the lock in between keeps it.
+                if std::fs::read_to_string(&path).ok().as_deref() == Some(text.as_str()) {
+                    std::fs::remove_file(&path).ok();
+                }
+            }
+            Err(e) => return Err(format!("instance lock {}: {}", path.display(), e)),
+        }
+    }
+    Err("instance lock: could not take the lock".to_string())
+}
+
 fn libc_getuid() -> u32 {
     // std has no getuid; read it from /proc/self/status.
     if let Ok(s) = std::fs::read_to_string("/proc/self/status") {
@@ -345,6 +480,7 @@ mod tests {
 
     #[test]
     fn runtime_dir_rejects_loose_env_and_planted_symlink() {
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
         use std::os::unix::fs::PermissionsExt;
         let uid = libc_getuid();
         let base = std::env::temp_dir().join(format!("winapp-rt-{}", std::process::id()));
@@ -375,5 +511,104 @@ mod tests {
         assert!(runtime_dir().is_err());
 
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    /// Env vars are process-wide and the test harness runs tests in
+    /// parallel threads, so every test that rewrites them holds this lock.
+    static ENV_GUARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn private_rt(tag: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("winapp-{}-{}", tag, std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::env::set_var("XDG_RUNTIME_DIR", &dir);
+        dir
+    }
+
+    #[test]
+    fn instance_lock_is_exclusive_and_released_on_drop() {
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = private_rt("lock");
+        let first = lock_instance("run").unwrap().expect("first lock");
+        assert!(rt.join("instance.lock").exists());
+
+        let second = lock_instance("run").unwrap_err();
+        assert!(second.contains("another instance is running"), "{}", second);
+
+        drop(first);
+        assert!(!rt.join("instance.lock").exists());
+        let third = lock_instance("run").unwrap();
+        assert!(third.is_some());
+        drop(third);
+        std::fs::remove_dir_all(&rt).ok();
+    }
+
+    #[test]
+    fn stale_instance_record_is_replaced() {
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = private_rt("stale");
+        // A pid that cannot exist holds the record: the run before this
+        // one crashed without removing the file.
+        std::fs::write(rt.join("instance.lock"), "999999 1 run\n").unwrap();
+        let lock = lock_instance("capture").unwrap().expect("stale record");
+        let text = std::fs::read_to_string(rt.join("instance.lock")).unwrap();
+        assert!(
+            text.starts_with(&format!("{} ", std::process::id())),
+            "{}",
+            text
+        );
+        drop(lock);
+        std::fs::remove_dir_all(&rt).ok();
+    }
+
+    #[test]
+    fn parallel_env_skips_the_lock() {
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = private_rt("parallel");
+        std::env::set_var("WINRUN_PARALLEL", "1");
+        let lock = lock_instance("run").unwrap();
+        assert!(lock.is_none());
+        assert!(!rt.join("instance.lock").exists());
+        std::env::remove_var("WINRUN_PARALLEL");
+        std::fs::remove_dir_all(&rt).ok();
+    }
+
+    #[test]
+    fn capture_joins_a_running_session_but_not_setup() {
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = private_rt("join");
+        let first = lock_instance("run").unwrap().expect("run lock");
+        // Recording the running app must keep working.
+        assert!(lock_instance("capture").unwrap().is_none());
+        assert!(lock_instance("vcapture").unwrap().is_none());
+        assert!(lock_instance("services").unwrap().is_none());
+        assert!(lock_instance("setup").is_err());
+        drop(first);
+        let setup = lock_instance("setup").unwrap().expect("setup lock");
+        assert!(lock_instance("capture").is_err());
+        assert!(lock_instance("run").is_err());
+        drop(setup);
+        std::fs::remove_dir_all(&rt).ok();
+    }
+
+    #[test]
+    fn parallel_zero_keeps_the_lock_and_record_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let _serial = ENV_GUARD.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = private_rt("parallel-zero");
+        std::env::set_var("WINRUN_PARALLEL", "0");
+        let lock = lock_instance("run").unwrap().expect("lock with =0");
+        let mode = std::fs::metadata(rt.join("instance.lock"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(lock.owner(), (std::process::id(), "run".to_string()));
+        drop(lock);
+        std::env::remove_var("WINRUN_PARALLEL");
+        std::fs::remove_dir_all(&rt).ok();
     }
 }

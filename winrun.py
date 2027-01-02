@@ -573,7 +573,108 @@ def probe(as_json=False):
         print(f'probe {len(rows)} rows; virtual and software paths are not real hardware')
     return 0
 
-def main(argv):
+def _proc_start(pid):
+    """Field 22 of /proc/<pid>/stat: start time in clock ticks since boot."""
+    try:
+        with open(f'/proc/{pid}/stat', 'rb') as fh:
+            text = fh.read().decode('ascii', 'replace')
+    except OSError:
+        return None
+    fields = text.rsplit(')', 1)[-1].split()
+    try:
+        return int(fields[19])
+    except (IndexError, ValueError):
+        return None
+
+JOINERS = ('capture', 'vcapture', 'services')
+
+def lock_instance(cmd):
+    """One session per runtime dir, same record format as the Rust launcher.
+
+    setup and run own the session. capture, vcapture, and services join
+    a live session, because recording the running app is the normal
+    workflow. They still refuse while setup owns the lock. The record
+    holds pid and start time, so a recycled pid does not count as a
+    live owner. Returns (lock path, record), or None when joining or
+    when WINRUN_PARALLEL=1. WINRUN_PARALLEL=0 keeps the lock.
+    """
+    if os.environ.get('WINRUN_PARALLEL') == '1':
+        return None
+    path = os.path.join(runtime_dir(), 'instance.lock')
+    me = os.getpid()
+    my_start = _proc_start(me)
+    if not my_start:
+        raise SystemExit(
+            'winrun: instance lock: cannot read own start time from /proc')
+    body = f'{me} {my_start} {cmd}\n'
+    # A creator makes the file before it writes the record, so an empty
+    # or partial record gets a short grace period before it counts as
+    # stale. Without it, a second process could delete a live lock in
+    # the window between create and write.
+    import time
+    grace = 0
+    for _ in range(30):
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            try:
+                with open(path) as fh:
+                    text = fh.read()
+            except OSError:
+                text = ''
+            parts = text.split()
+            try:
+                pid, start = int(parts[0]), int(parts[1])
+            except (IndexError, ValueError):
+                pid, start = 0, 0
+            owner = parts[2] if len(parts) > 2 else 'unknown'
+            if not owner.isascii() or not owner.isalnum():
+                owner = 'unknown'
+            if pid and start and _proc_start(pid) == start:
+                if cmd in JOINERS and owner != 'setup':
+                    return None
+                raise SystemExit(
+                    f'winrun: another instance is running (pid {pid}, '
+                    f'command {owner}). Stop it first: winrun stop. '
+                    'Parallel runs: set WINRUN_PARALLEL=1')
+            if (not pid or not start) and grace < 10:
+                grace += 1
+                time.sleep(0.02)
+                continue
+            # Stale record. Remove it only while it still holds the
+            # record we read, so a successor keeps its lock.
+            try:
+                with open(path) as fh:
+                    current = fh.read()
+            except OSError:
+                current = None
+            if current == text:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            continue
+        with os.fdopen(fd, 'w') as fh:
+            fh.write(body)
+        return (path, body)
+    raise SystemExit('winrun: instance lock: could not take the lock')
+
+def release_instance(held):
+    if not held:
+        return
+    path, body = held
+    try:
+        with open(path) as fh:
+            if fh.read() != body:
+                return
+    except OSError:
+        return
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+def _main(argv):
     import subprocess
     if argv and argv[0] in ('--version', 'version'):
         print('winrun-lab 0.1.0'); return 0
@@ -653,6 +754,17 @@ def main(argv):
     print('unknown command:', cmd, file=sys.stderr)
     print(__doc__, file=sys.stderr)
     return 2
+
+GUARDED = ('setup', 'run', 'services', 'capture', 'vcapture')
+
+def main(argv):
+    # stop stays unlocked: it is the way out when an instance holds the lock.
+    cmd = argv[0] if argv else ''
+    lock = lock_instance(cmd) if cmd in GUARDED else None
+    try:
+        return _main(argv)
+    finally:
+        release_instance(lock)
 
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))

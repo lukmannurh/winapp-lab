@@ -216,6 +216,13 @@ Record the virtual display:
 ./winrun vcapture --frames 30 --fps 10 --out frames.jsonl
 ```
 
+One session owns the display, the proxy port, and the prefix at a time.
+A second `setup` or `run` is refused while one is live. `capture`,
+`vcapture`, and `services` join the live session, so recording the
+running app keeps working. They refuse while `setup` runs. Set
+`WINRUN_PARALLEL=1` only when two sessions must share those resources
+on purpose. `stop` always runs.
+
 Stop the Wine server for the test prefix:
 
 ```bash

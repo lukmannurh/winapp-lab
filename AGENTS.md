@@ -17,6 +17,10 @@ evidence you can count.
 
 ## Rules
 
+- One `setup` or `run` owns the session at a time. `capture`,
+  `vcapture`, and `services` join the live session. A second `run`
+  needs `WINRUN_PARALLEL=1`, and then both sessions share the display,
+  the proxy port, and the prefix.
 - Read `doctor --json` and `probe --json` before claiming a
   capability. `ABSENT` and `WINE-NO` rows are facts, not bugs to hide.
 - Count scenarios. Record pass, fail, and untestable with a reason.

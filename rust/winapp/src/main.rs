@@ -65,6 +65,20 @@ fn run(argv: &[String]) -> i32 {
         }
     };
 
+    // Commands below share the display, the prefix, and the capture target.
+    // Two of them at once mixed windows and traffic, so they take one lock.
+    let _instance = match cmd {
+        // stop stays unlocked: it is the way out when an instance holds the lock.
+        "setup" | "run" | "services" | "capture" | "vcapture" => match cfg::lock_instance(cmd) {
+            Ok(guard) => guard,
+            Err(message) => {
+                eprintln!("winrun: {}", message);
+                return 1;
+            }
+        },
+        _ => None,
+    };
+
     match cmd {
         "setup" => setup::run(&cfg, &rest),
         "doctor" | "probe" => {
