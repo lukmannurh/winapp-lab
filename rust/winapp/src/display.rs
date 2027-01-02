@@ -92,18 +92,31 @@ pub fn ensure_display(cfg: &Config, dual: bool) -> Result<Option<u32>, String> {
         )
         .map_err(|e| format!("cannot start Xorg: {}", e))?;
         proc::wait_until(|| display_up(cfg), Duration::from_secs(10));
-        Command::new("sh")
-            .arg("-c")
-            .arg(
-                "xrandr --newmode 1366x768_60 85.50 1366 1436 1579 1782 768 771 781 798 -hsync +vsync 2>/dev/null; \
-                 xrandr --addmode DUMMY1 1366x768_60 2>/dev/null; \
-                 xrandr --output DUMMY0 --mode 1366x768 --pos 0x0; \
-                 xrandr --output DUMMY1 --mode 1366x768_60 --right-of DUMMY0",
-            )
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .ok();
+        // argv arrays, not one shell string: nothing interprets the text, and
+        // a mode that already exists only fails its own xrandr call.
+        const MODE: &str = "1366x768_60";
+        for argv in [
+            vec![
+                "--newmode",
+                MODE,
+                "85.50",
+                "1366",
+                "1436",
+                "1579",
+                "1782",
+                "768",
+                "771",
+                "781",
+                "798",
+                "-hsync",
+                "+vsync",
+            ],
+            vec!["--addmode", "DUMMY1", MODE],
+            vec!["--output", "DUMMY0", "--mode", "1366x768", "--pos", "0x0"],
+            vec!["--output", "DUMMY1", "--mode", MODE, "--right-of", "DUMMY0"],
+        ] {
+            let _ = proc::run_env("xrandr", &argv, &env);
+        }
         return Ok(Some(pid));
     }
     let (w, h) = std::env::var("WINAPP_RESOLUTION")
