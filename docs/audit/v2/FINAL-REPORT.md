@@ -59,7 +59,7 @@ terukur, bukan dugaan: saat satu `capture` memegang kunci, `capture` kedua
 memakai jalur Python dan berjalan, padahal jalur Rust akan menolaknya.
 
 Sepuluh perbaikan kode dikirim sebagai sepuluh PR, ditambah satu PR dokumen
-(RFC 0001) dan PR laporan ini. Sebelas PR pertama lulus CI. Tidak ada yang
+(RFC 0001) dan PR laporan #34. Sebelas PR kode lulus CI. PR #34 memuat dokumen. Tidak ada yang
 di-merge. Empat issue mencatat temuan yang butuh keputusan pemilik repo.
 
 Angka besar, dihitung ulang dari berkas batch hari ini: 800 skenario bernomor,
@@ -260,11 +260,12 @@ P3, tertahan:
 | PR #31 | https://github.com/lukmannurh/winrun-lab/pull/31 | terbuka, `--help` keluar 0, CI success |
 | PR #32 | https://github.com/lukmannurh/winrun-lab/pull/32 | terbuka, pindai rahasia dan build rilis, 3 pemeriksaan success |
 | PR #33 | https://github.com/lukmannurh/winrun-lab/pull/33 | terbuka, cadangan Wine dari PATH, CI success |
-| PR laporan | tautan di Issue laporan | dokumen ini, `docs/audit/v2/` |
+| PR #34 | https://github.com/lukmannurh/winrun-lab/pull/34 | terbuka, dokumen ini dan seluruh berkas batch |
 | Issue #23 | https://github.com/lukmannurh/winrun-lab/issues/23 | terbuka |
 | Issue #24 | https://github.com/lukmannurh/winrun-lab/issues/24 | terbuka |
 | Issue #25 | https://github.com/lukmannurh/winrun-lab/issues/25 | terbuka |
 | Issue #30 | https://github.com/lukmannurh/winrun-lab/issues/30 | terbuka |
+| Issue #35 | https://github.com/lukmannurh/winrun-lab/issues/35 | terbuka, laporan ini disalin utuh |
 
 Tidak ada PR yang di-merge oleh audit. Tidak ada force-push. Tidak ada
 perubahan skema data.
