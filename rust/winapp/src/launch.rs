@@ -99,9 +99,11 @@ pub fn strip_launcher_flags(args: &[String]) -> Vec<String> {
 /// symlinked prefix still matches. An unreadable environ counts as no
 /// match: a wrong guess costs one warmup, a wrong match skips it.
 fn prefix_matches(environ: &[u8], want: &Path) -> bool {
+    // The last entry wins, matching getenv when a block repeats a name.
     let raw = match environ
         .split(|b| *b == 0)
-        .find_map(|kv| kv.strip_prefix(b"WINEPREFIX="))
+        .filter_map(|kv| kv.strip_prefix(b"WINEPREFIX="))
+        .next_back()
     {
         Some(raw) => raw,
         None => return false,
@@ -111,10 +113,16 @@ fn prefix_matches(environ: &[u8], want: &Path) -> bool {
         Err(_) => return false,
     };
     fn norm(path: &Path) -> PathBuf {
-        std::fs::canonicalize(path)
-            .unwrap_or_else(|_| PathBuf::from(path.to_string_lossy().trim_end_matches('/')))
+        std::fs::canonicalize(path).unwrap_or_else(|_| {
+            let trimmed = path.to_string_lossy();
+            let trimmed = trimmed.trim_end_matches('/');
+            PathBuf::from(if trimmed.is_empty() { "/" } else { trimmed })
+        })
     }
-    !text.is_empty() && norm(Path::new(text)) == norm(want)
+    // A relative WINEPREFIX resolves against the wineserver working
+    // directory, which this process cannot see. Count it as no match:
+    // the cost is one warmup. WinRun itself always sets an absolute path.
+    !text.is_empty() && Path::new(text).is_absolute() && norm(Path::new(text)) == norm(want)
 }
 
 /// True when a wineserver for `prefix` is already resident. A wineserver
@@ -332,6 +340,25 @@ mod tests {
         // canonical path may not exist during the test.
         let environ = b"WINEPREFIX=/tmp/satu/\0";
         assert!(prefix_matches(environ, Path::new("/tmp/satu")));
+    }
+
+    #[test]
+    fn last_wineprefix_entry_wins_and_relative_is_no_match() {
+        let environ = b"WINEPREFIX=/tmp/dua\0WINEPREFIX=/tmp/satu\0";
+        assert!(prefix_matches(environ, Path::new("/tmp/satu")));
+        assert!(!prefix_matches(environ, Path::new("/tmp/dua")));
+        assert!(!prefix_matches(
+            b"WINEPREFIX=relative/prefix\0",
+            Path::new("relative/prefix")
+        ));
+    }
+
+    #[test]
+    fn dotdot_and_symlink_forms_still_match() {
+        assert!(prefix_matches(
+            b"WINEPREFIX=/tmp/../tmp\0",
+            Path::new("/tmp")
+        ));
     }
 
     use super::*;

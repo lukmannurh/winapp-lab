@@ -359,8 +359,40 @@ def toast_forward(args):
         if title and shutil.which('notify-send'):
             subprocess.run(['notify-send', title, body], capture_output=True)
 
-def server_running():
-    """True when a wineserver process is already resident."""
+def prefix_matches(environ, want):
+    """True when the WINEPREFIX entry of a /proc environ block is want.
+
+    Same rules as the Rust launcher. Paths are canonicalized when they
+    exist, so a trailing slash or a symlinked prefix still matches. The
+    last entry wins, matching getenv. A relative or unreadable value
+    counts as no match: a wrong guess costs one warmup, a wrong match
+    skips it.
+    """
+    raw = None
+    for kv in environ.split(b'\0'):
+        if kv.startswith(b'WINEPREFIX='):
+            raw = kv[len(b'WINEPREFIX='):]
+    if not raw:
+        return False
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return False
+    if not os.path.isabs(text):
+        return False
+    def norm(path):
+        if os.path.exists(path):
+            return os.path.realpath(path)
+        return path.rstrip('/') or '/'
+    return norm(text) == norm(want)
+
+def server_running(prefix=None):
+    """True when a wineserver for this prefix is already resident.
+
+    A wineserver from another prefix used to count as ours, which
+    skipped the warmup and left the app waiting for its own services.
+    """
+    want = PREFIX if prefix is None else prefix
     try:
         names = os.listdir('/proc')
     except OSError:
@@ -373,7 +405,14 @@ def server_running():
                 first = f.read().split(b'\0')[0]
         except OSError:
             continue
-        if first.endswith(b'wineserver'):
+        if not first.endswith(b'wineserver'):
+            continue
+        try:
+            with open('/proc/%s/environ' % name, 'rb') as f:
+                environ = f.read()
+        except OSError:
+            continue
+        if prefix_matches(environ, want):
             return True
     return False
 
