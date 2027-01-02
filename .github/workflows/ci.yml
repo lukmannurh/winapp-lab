@@ -17,10 +17,31 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Doctor and probe JSON parse
         run: |
-          ./winrun doctor --json > doctor.json || true
+          set +e
+          ./winrun doctor --json > doctor.json
+          doctor_rc=$?
+          set -e
           ./winrun probe --json > probe.json
-          python3 -c "import json; d=json.load(open('doctor.json')); assert d['tool']=='winrun-lab' and d['total']==len(d['checks'])"
-          python3 -c "import json; d=json.load(open('probe.json')); assert d['command']=='probe' and len(d['rows'])>=10"
+          python3 - "$doctor_rc" <<'PY'
+          import json
+          import sys
+
+          rc = int(sys.argv[1])
+          if rc not in (0, 1):
+              sys.exit("doctor exited %d, expected 0 or 1" % rc)
+          d = json.load(open("doctor.json"))
+          if d.get("tool") != "winrun-lab" or d.get("command") != "doctor":
+              sys.exit("doctor JSON has the wrong tool or command")
+          if d["total"] != len(d["checks"]):
+              sys.exit("doctor total does not match its check list")
+          failed = [c["name"] for c in d["checks"] if not c["ok"]]
+          if (rc == 0) != (not failed):
+              sys.exit("doctor exit %d disagrees with its own report: %s" % (rc, failed))
+          print("doctor %d/%d passed, %d failed" % (d["passed"], d["total"], len(failed)))
+          p = json.load(open("probe.json"))
+          if p.get("command") != "probe" or len(p["rows"]) < 10:
+              sys.exit("probe JSON is incomplete")
+          PY
       - name: Rust format and clippy gate
         run: |
           cargo fmt --all --check
