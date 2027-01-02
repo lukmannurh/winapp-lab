@@ -52,7 +52,7 @@ Batch 15 menguji aplikasi Windows nyata dan buktinya dikutip di Batch 08 sampai
 Batch 01 berisi inventaris, bukan skenario. Batch 15 berisi uji aplikasi nyata
 dan buktinya dikutip ulang di batch lain, jadi tidak dihitung dua kali.
 
-Berkas bukti per batch: `docs/audit/v2/batches/batch-NN.md`.
+Berkas bukti per batch: `docs/audit/v2/batches/v2-batch-NN.md`.
 Berkas uji aplikasi Windows: `v2-batch-15-app-windows.md`.
 
 ## 3. Bug dan celah
