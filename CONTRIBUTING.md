@@ -29,5 +29,9 @@ cargo test --offline --workspace
 ./winrun probe --json
 ```
 
-CI runs the same checks. A green CI run proves the launcher logic.
-It does not prove a Windows app on real hardware.
+CI runs three jobs: `launcher` (the checks above, plus doctor and
+probe JSON agreement with their exit codes, `cargo fmt`, and clippy
+with warnings denied), `secret-scan`, and `release-build`. The
+`launcher` job is the required status check on `main`. A green CI
+run proves the launcher logic. It does not prove a Windows app on
+real hardware.

@@ -53,6 +53,15 @@ Context: measured figures are the Linux test environment and the app workload na
 
 QEMU TCG without KVM, Venus, gfxstream, DXVK, and VKD3D do not create native Windows capture proof on this machine. DXVK and VKD3D translate rendering, not capture.
 
+## Launcher tests, 2 January 2027
+
+Counted on the lab machine after the 2 January merges: 49 Python
+tests pass and 81 Rust tests pass, with no Wine, display, or network
+needed for either suite. CI on `main` runs the same suites in the
+`launcher` job, plus `secret-scan` and `release-build`. These counts
+prove launcher logic only. They do not prove a Windows app, real
+Windows, or physical hardware.
+
 ## Evidence classes
 
 Keep these classes separate in every report:

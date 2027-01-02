@@ -48,7 +48,13 @@ the ffmpeg path stays. Nothing is installed for this.
 
 Measured 1 January 2027, median of interleaved runs. `winrun
 --help`: about 7 ms wall and CPU through the Rust launcher, about
-68 ms through the Python fallback. A small CLI app
+68 ms through the Python fallback. A later run on 2 January 2027
+measured about 0.75 ms against about 38 ms, median of 15 runs on
+another VM; the README speed section names that host. The capture
+loop also changed on 2 January 2027: it syncs only changed frame
+rows into the reference frame, and capture CPU at 1366x768 fell
+from about 0.37 s to about 0.26 s for the same run on the lab
+machine. A small CLI app
 (`hostname.exe`) through the full run path: median CPU 0.031 s in
 plain Wine, 0.034 s in the lab with the Rust launcher, 0.092 s in
 the lab with the Python launcher. The Python gap was interpreter

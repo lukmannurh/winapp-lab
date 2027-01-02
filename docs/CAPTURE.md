@@ -6,7 +6,7 @@
 
 ## Scope
 
-Checked 31 December 2026. This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
+Checked 31 December 2026, updated 2 January 2027. This project has only been tried in Muse on one Linux machine. It has not been proven on other machines, on real Windows, or on physical hardware.
 
 ## DXGI and Windows Graphics Capture
 
@@ -51,6 +51,18 @@ Record the virtual display from the Linux side:
 ```
 
 The command uses FFmpeg `x11grab`, 10 frames per second, and one encoder thread. It proves what the app drew on the virtual display. It does not prove DXGI or Windows Graphics Capture behaviour inside the app.
+
+Output must end in `.mp4`, `.mkv`, or `.mov`, and the duration is
+1 to 60 seconds. The Python launcher rejects another suffix before
+the display starts. The native `wlab-capture` helper treats
+`--help` and `-h` as a request: usage on stdout, exit code 0.
+
+Since 2 January 2027 the capture loop syncs only the frame rows that
+changed into its reference frame. Measured on the lab machine at
+1366x768, capture CPU fell from about 0.37 s to about 0.26 s for the
+same run. Stdout output is flushed every frame; a file reader that
+waits for live data can receive the last rows only when the process
+ends.
 
 GDI `BitBlt` and `PrintWindow` are in-app fallbacks under Wine. GPU-composited content can return black through those paths. The probe in `harness/probe_capture.c` proved `BitBlt` succeeds at 1024x600 under Wine on 31 December 2026. The centre pixel was black because the virtual desktop was empty.
 

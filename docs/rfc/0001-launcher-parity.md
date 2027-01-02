@@ -1,7 +1,16 @@
 # RFC 0001: One command table for both launcher paths
 
-Status: draft
+Status: parity test implemented 2 January 2027; shared table still proposed
 Scope: `winrun.py`, `rust/winapp`
+
+Update, 2 January 2027: the lock behaviour now matches. Both
+launchers guard `setup`, `run`, `services`, `capture`, and
+`vcapture`; `capture`, `vcapture`, and `services` join a live run
+and refuse while `setup` owns the lock; `stop` stays unlocked. A
+Python test compares the guarded command table in both launchers,
+which is option C below. The shared data table in option A is still
+the longer-term proposal. The problem statement below is the
+original record from before that fix.
 
 ## Problem
 
@@ -52,7 +61,7 @@ not prevent it.
 
 ## Recommendation
 
-Do A now, then B in a later release. A is cheap, and it turns an implicit
+Option C is done. Do A next, then B in a later release. A is cheap, and it turns an implicit
 contract into data that a test can read. B removes maintenance cost only after
 the Rust path handles `capture` for a session that already runs.
 

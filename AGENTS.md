@@ -33,3 +33,6 @@ evidence you can count.
 - Keep it light: CLI mode when possible, `--no-display` for
   background work, one render thread, audio only when needed.
 - Never run an untrusted binary. Wine is not a sandbox.
+- `capture` output ends in `.mp4`, `.mkv`, or `.mov`, for 1 to 60
+  seconds. A command that starts the display server stops it; a
+  display that was already running is left alone.

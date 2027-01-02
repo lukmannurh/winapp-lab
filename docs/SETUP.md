@@ -24,7 +24,7 @@ cd winrun-lab
 | --- | --- | --- |
 | Bootstrap | Install Python 3 and CA certificates | Python 3 is present |
 | System tools | Install missing Xvfb, FFmpeg, xdotool, PipeWire, WirePlumber, pipewire-pulse, Mesa lavapipe, and helpers with apt, dnf, pacman, apk, or zypper | Every tool is present |
-| Wine | Download the pinned portable build, about 98 MB, from the official Kron4ek Wine-Builds release | `runtime/wine/bin/wine` exists |
+| Wine | Download the pinned portable build, about 98 MB, from the official Kron4ek Wine-Builds release. HTTPS only, redirects must stay on HTTPS, 30-minute deadline, 256 MB cap | `runtime/wine/bin/wine` exists |
 | Verify | Check the archive SHA-256 before extraction; a mismatch stops setup | Never |
 | Extract | Extract to `runtime/wine` without C headers, man pages, or static libraries (about 172 MB), then delete the archive | Never |
 | Prefix | Create the isolated prefix with `wineboot`, remove the `z:` drive mapping, hardlink prefix DLL copies to the identical runtime files (754 files, 305 MB saved measured) | `prefix/system.reg` exists; dedupe reruns safely |
@@ -44,6 +44,12 @@ No large binary is stored in the repository. Wine, the prefix, test apps, and re
 ./setup.sh --force        # continue with low free disk
 ./setup.sh --slim         # 64-bit apps only, about 379 MB total
 ```
+
+When the bundled Wine pair is missing at run time, the Rust
+launcher falls back to `wine` and `wineserver` from one system
+install directory. It never mixes the two binaries from different
+installs, because a server from another version can refuse the
+prefix or corrupt its state.
 
 ## Requirements and limits
 

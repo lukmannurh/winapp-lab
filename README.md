@@ -127,6 +127,9 @@ does not claim them.
 - **Local Wine patches:** Media Foundation sink writer support, WinHttp proxy handling, and tray balloon text.
 - **Low-resource defaults:** CLI commands start no display or audio. The Vulkan compat layer loads only for GUI runs, not background work. Wine sync uses fsync on kernels 5.16 and newer. Software rendering uses one thread by default. Setup trims headers, man pages, and static libraries, strips Wine ELF symbols (about 1.5 MB), hardlinks prefix DLLs to the runtime copies, and `--slim` drops the 32-bit DLL set for 64-bit-only testing at about 379 MB total.
 - **Isolated prefix:** test apps run in a dedicated Wine prefix. Personal folders are not mapped by default.
+- **One session at a time:** `setup` and `run` own the session lock. `capture`, `vcapture`, and `services` join a live run, but refuse while setup owns the lock. `stop` stays unlocked. A display server started by a command is stopped by that command; a display that was already running is left alone.
+- **Bounded setup download:** the pinned Wine archive is fetched over HTTPS only, redirects must stay on HTTPS, the transfer stops after 30 minutes or 256 MB, and the SHA-256 is verified before extraction.
+- **System Wine fallback (Rust launcher):** when the bundled Wine pair is missing, the Rust launcher uses `wine` and `wineserver` from one system install directory. It never mixes the two binaries from different installs.
 
 ## Installation
 
@@ -203,10 +206,12 @@ argument list, so the Windows application never sees them:
 ./winrun run /path/to/App.exe --delay 5 --toast "Blender" "GUI test started"
 ```
 
-Run the launcher tests without Wine, Xvfb, or a network:
+Run the launcher tests without Wine, Xvfb, or a network. On
+2 January 2027 the suites counted 49 Python tests and 81 Rust tests:
 
 ```bash
 python3 -m unittest discover -s tests
+cargo test --offline --workspace
 ```
 
 Start services only when a test needs them:
@@ -224,6 +229,10 @@ Record the virtual display:
 ./winrun capture out.mp4 3
 ./winrun vcapture --frames 30 --fps 10 --out frames.jsonl
 ```
+
+`capture` writes `.mp4`, `.mkv`, or `.mov` and runs for 1 to 60
+seconds. The native `wlab-capture` helper treats `--help` and `-h`
+as a request: usage on stdout, exit code 0.
 
 One session owns the display, the proxy port, and the prefix at a time.
 A second `setup` or `run` is refused while one is live. `capture`,
@@ -360,7 +369,8 @@ patches/                local Wine patches
   mfreadwrite-patch/    sink writer, AAC encoder, FFmpeg mux
   winhttp-patch/        AUTOMATIC_PROXY handling
   explorer-patch/       tray balloon timing and text
-docs/                   architecture, capture, evidence, low-resource notes
+docs/                   architecture, capture, evidence, low-resource notes, RFCs
+tests/                  Python launcher tests, including lock parity
 runtime/  prefix/       local Wine build and prefix, not in git
 apps/     reports/      local test apps and results, not in git
 ```
@@ -401,7 +411,22 @@ refuses to overwrite its own input, and it refuses odd pixel sizes for
 
 `wine-harness setup-wine` downloads a portable Wine, verifies the SHA-256
 before extraction, rejects unsafe archive member names and links, then runs
-`wine --version`.
+`wine --version`. Its curl download is pinned to HTTPS, including
+redirects, with a 30-minute deadline.
+
+The Python and Rust launchers guard the same commands with the
+instance lock. A Python test compares the guarded command table in
+both launchers, so lock drift fails the test suite. See
+[RFC 0001](docs/rfc/0001-launcher-parity.md) for the longer-term
+shared-table proposal.
+
+CI has three jobs. `launcher` runs the Python tests, checks that
+`doctor --json` and `probe --json` parse and agree with their exit
+codes, then runs `cargo fmt`, clippy with warnings denied, and the
+Rust tests. `secret-scan` rejects credential-shaped text in the
+tree. `release-build` builds every binary in release mode and checks
+that each one prints usage for `--help`. The `launcher` job is the
+required status check on `main`.
 
 ## Documentation
 
@@ -412,6 +437,8 @@ before extraction, rejects unsafe archive member names and links, then runs
 - [Capture, GPU, and audio](docs/CAPTURE.md)
 - [Evidence](docs/EVIDENCE.md)
 - [Low-resource profile](docs/LOW-RESOURCE.md)
+- [Resource audit](docs/RESOURCE-AUDIT.md)
+- [RFC 0001: launcher parity](docs/rfc/0001-launcher-parity.md)
 - [Wine patches](patches/README.md)
 
 ## Notes
