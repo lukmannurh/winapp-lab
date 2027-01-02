@@ -567,6 +567,7 @@ fn main() {
             }
         };
         let period = Duration::from_nanos(1_000_000_000 / a.fps as u64);
+        let flush_each = a.out == "-";
         let start = Instant::now();
         let mut next = start;
         let mut changed = 0i64;
@@ -608,7 +609,12 @@ fn main() {
                 }
             }
             if !dumped && !a.raw_frame.is_empty() {
-                let _ = std::fs::write(&a.raw_frame, &cur_buf[..]);
+                if let Err(e) = std::fs::write(&a.raw_frame, &cur_buf[..]) {
+                    eprintln!(
+                        "wlab-capture: raw frame {} tidak bisa ditulis: {e}",
+                        a.raw_frame
+                    );
+                }
                 dumped = true;
             }
             let prev_ref = if prev.is_empty() {
@@ -621,29 +627,59 @@ fn main() {
                 changed += 1;
             }
             let present = start.elapsed().as_millis();
-            let rects = match rect {
-                Some(r) => format!("[[{}, {}, {}, {}]]", r[0], r[1], r[2], r[3]),
-                None => String::from("[]"),
-            };
-            let rec = format!(
-                "{{\"frame\": {i}, \"present_time_ms\": {present}, \"item\": {{\"width\": {}, \"height\": {}}}, \"dirty_rects\": {rects}, \"accumulated_frames\": {}, \"source\": \"virtual-xvfb\"}}",
-                a.width,
-                a.height,
+            let head = format!(
+                "{{\"frame\": {i}, \"present_time_ms\": {present}, \"item\": {{\"width\": {}, \"height\": {}}}, \"dirty_rects\": ",
+                a.width, a.height
+            );
+            let tail = format!(
+                ", \"accumulated_frames\": {}, \"source\": \"virtual-xvfb\"}}\n",
                 if rect.is_some() { 1 } else { 0 }
             );
-            if writeln!(sink, "{rec}").is_err() {
+            let wrote = match rect {
+                Some(r) => write!(
+                    sink,
+                    "{head}[[{}, {}, {}, {}]]{tail}",
+                    r[0], r[1], r[2], r[3]
+                ),
+                None => write!(sink, "{head}[]{tail}"),
+            };
+            if wrote.is_err() {
                 break;
             }
-            if sink.flush().is_err() {
+            if flush_each && sink.flush().is_err() {
                 break;
             }
-            prev.clear();
-            prev.extend_from_slice(cur_buf);
+            // Keep the reference frame in sync only where it changed. A full
+            // copy every frame was 4.2 MB at 1366x768 even when nothing moved.
+            match rect {
+                None => {}
+                Some(r) => {
+                    if prev.len() != cur_buf.len() {
+                        prev.clear();
+                        prev.extend_from_slice(cur_buf);
+                    } else {
+                        let stride = a.width * 4;
+                        let x0 = r[0] as usize * 4;
+                        let x1 = (r[0] + r[2]) as usize * 4;
+                        let y0 = r[1] as usize;
+                        let y1 = r[1] as usize + r[3] as usize;
+                        for y in y0..y1 {
+                            let s = y * stride + x0;
+                            let e = y * stride + x1;
+                            prev[s..e].copy_from_slice(&cur_buf[s..e]);
+                        }
+                    }
+                }
+            }
             next += period;
             let now = Instant::now();
             if next > now {
                 std::thread::sleep(next - now);
             }
+        }
+
+        if sink.flush().is_err() {
+            eprintln!("wlab-capture: keluaran tidak bisa di-flush");
         }
 
         (x.sync)(dpy, 0);

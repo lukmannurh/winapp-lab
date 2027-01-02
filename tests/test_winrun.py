@@ -398,3 +398,57 @@ class PrefixMatchesTest(unittest.TestCase):
     def test_relative_prefix_is_no_match(self):
         self.assertFalse(self.m.prefix_matches(
             b'WINEPREFIX=relative/prefix\0', 'relative/prefix'))
+
+
+class DisplayStartTest(unittest.TestCase):
+    """ensure_display harus jalan di jalur Python, tanpa shell string."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def _patched(self):
+        return [
+            mock.patch.object(self.m, 'display_up', lambda: False),
+            mock.patch.object(self.m, 'wait_for', lambda *a, **k: None),
+            mock.patch.object(self.m, 'base_env', lambda: {}),
+        ]
+
+    def test_single_display_starts_xvfb(self):
+        seen = {}
+
+        def fake_popen(argv, **kw):
+            seen['argv'] = argv
+            return object()
+
+        patches = self._patched() + [mock.patch('subprocess.Popen', fake_popen)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.assertIsNotNone(self.m.ensure_display(False))
+        self.assertEqual(seen['argv'][0], 'Xvfb')
+
+    def test_dual_display_uses_argv_not_shell(self):
+        calls = []
+
+        class Done:
+            returncode = 0
+
+        def fake_run(argv, **kw):
+            calls.append((argv, kw))
+            return Done()
+
+        patches = self._patched() + [
+            mock.patch('subprocess.Popen', lambda *a, **k: object()),
+            mock.patch('subprocess.run', fake_run),
+            mock.patch('subprocess.DEVNULL', object()),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.m.ensure_display(True)
+        self.assertEqual(len(calls), 4)
+        for argv, kw in calls:
+            self.assertIsInstance(argv, list)
+            self.assertNotIn('shell', kw)
+            self.assertEqual(argv[0], 'xrandr')
