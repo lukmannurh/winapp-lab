@@ -6,7 +6,7 @@ use crate::display;
 use crate::proc;
 use crate::proxy;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub fn delay_seconds(args: &[String]) -> Option<u32> {
@@ -94,9 +94,41 @@ pub fn strip_launcher_flags(args: &[String]) -> Vec<String> {
     out
 }
 
-/// True when a wineserver process is already resident. Scans /proc
-/// command lines; no /proc means cold, which only costs one warmup.
-fn server_running() -> bool {
+/// Compare the WINEPREFIX entry of a /proc environ block with `want`.
+/// Paths are canonicalized when they exist, so a trailing slash or a
+/// symlinked prefix still matches. An unreadable environ counts as no
+/// match: a wrong guess costs one warmup, a wrong match skips it.
+fn prefix_matches(environ: &[u8], want: &Path) -> bool {
+    // The last entry wins, matching getenv when a block repeats a name.
+    let raw = match environ
+        .split(|b| *b == 0)
+        .filter_map(|kv| kv.strip_prefix(b"WINEPREFIX="))
+        .next_back()
+    {
+        Some(raw) => raw,
+        None => return false,
+    };
+    let text = match std::str::from_utf8(raw) {
+        Ok(text) => text,
+        Err(_) => return false,
+    };
+    fn norm(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| {
+            let trimmed = path.to_string_lossy();
+            let trimmed = trimmed.trim_end_matches('/');
+            PathBuf::from(if trimmed.is_empty() { "/" } else { trimmed })
+        })
+    }
+    // A relative WINEPREFIX resolves against the wineserver working
+    // directory, which this process cannot see. Count it as no match:
+    // the cost is one warmup. WinRun itself always sets an absolute path.
+    !text.is_empty() && Path::new(text).is_absolute() && norm(Path::new(text)) == norm(want)
+}
+
+/// True when a wineserver for `prefix` is already resident. A wineserver
+/// from another prefix used to count as ours, which skipped the warmup and
+/// left the app waiting for its own services.
+fn server_running(prefix: &Path) -> bool {
     let entries = match std::fs::read_dir("/proc") {
         Ok(e) => e,
         Err(_) => return false,
@@ -109,8 +141,13 @@ fn server_running() -> bool {
         }
         if let Ok(cmd) = std::fs::read(entry.path().join("cmdline")) {
             let first = cmd.split(|b| *b == 0).next().unwrap_or(&[]);
-            if first.ends_with(b"wineserver") {
-                return true;
+            if !first.ends_with(b"wineserver") {
+                continue;
+            }
+            if let Ok(environ) = std::fs::read(entry.path().join("environ")) {
+                if prefix_matches(&environ, prefix) {
+                    return true;
+                }
             }
         }
     }
@@ -219,7 +256,7 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
         .map(|v| v != "0")
         .unwrap_or(true)
     {
-        let warm = server_running();
+        let warm = server_running(&cfg.prefix);
         let mut server = Command::new(&cfg.wineserver);
         server.arg("-p");
         for (k, v) in &env {
@@ -284,6 +321,46 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn prefix_match_requires_the_same_prefix() {
+        let environ = b"PATH=/usr/bin\0WINEPREFIX=/tmp/satu\0";
+        assert!(prefix_matches(environ, Path::new("/tmp/satu")));
+        assert!(!prefix_matches(environ, Path::new("/tmp/dua")));
+    }
+
+    #[test]
+    fn missing_wineprefix_is_not_a_match() {
+        assert!(!prefix_matches(b"PATH=/usr/bin\0", Path::new("/tmp/satu")));
+        assert!(!prefix_matches(b"WINEPREFIX=\0", Path::new("/tmp/satu")));
+    }
+
+    #[test]
+    fn trailing_slash_still_matches() {
+        // WINE* variables are often written with a trailing slash; the
+        // canonical path may not exist during the test.
+        let environ = b"WINEPREFIX=/tmp/satu/\0";
+        assert!(prefix_matches(environ, Path::new("/tmp/satu")));
+    }
+
+    #[test]
+    fn last_wineprefix_entry_wins_and_relative_is_no_match() {
+        let environ = b"WINEPREFIX=/tmp/dua\0WINEPREFIX=/tmp/satu\0";
+        assert!(prefix_matches(environ, Path::new("/tmp/satu")));
+        assert!(!prefix_matches(environ, Path::new("/tmp/dua")));
+        assert!(!prefix_matches(
+            b"WINEPREFIX=relative/prefix\0",
+            Path::new("relative/prefix")
+        ));
+    }
+
+    #[test]
+    fn dotdot_and_symlink_forms_still_match() {
+        assert!(prefix_matches(
+            b"WINEPREFIX=/tmp/../tmp\0",
+            Path::new("/tmp")
+        ));
+    }
+
     use super::*;
 
     fn v(args: &[&str]) -> Vec<String> {

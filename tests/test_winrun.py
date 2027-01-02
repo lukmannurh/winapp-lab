@@ -289,3 +289,30 @@ class RuntimeDirTest(unittest.TestCase):
             self.m.doctor(as_json=True)
         names = [c['name'] for c in json.loads(buf.getvalue())['checks']]
         self.assertIn('runtime dir', names)
+
+class PrefixMatchesTest(unittest.TestCase):
+    """server_running harus cocok prefix, sama seperti peluncur Rust."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_same_prefix_matches_other_does_not(self):
+        env = b'PATH=/usr/bin\0WINEPREFIX=/tmp/satu\0'
+        self.assertTrue(self.m.prefix_matches(env, '/tmp/satu'))
+        self.assertFalse(self.m.prefix_matches(env, '/tmp/dua'))
+
+    def test_missing_or_empty_is_no_match(self):
+        self.assertFalse(self.m.prefix_matches(b'PATH=/usr/bin\0', '/tmp/satu'))
+        self.assertFalse(self.m.prefix_matches(b'WINEPREFIX=\0', '/tmp/satu'))
+
+    def test_trailing_slash_and_last_entry_wins(self):
+        self.assertTrue(self.m.prefix_matches(
+            b'WINEPREFIX=/tmp/satu/\0', '/tmp/satu'))
+        env = b'WINEPREFIX=/tmp/dua\0WINEPREFIX=/tmp/satu\0'
+        self.assertTrue(self.m.prefix_matches(env, '/tmp/satu'))
+        self.assertFalse(self.m.prefix_matches(env, '/tmp/dua'))
+
+    def test_relative_prefix_is_no_match(self):
+        self.assertFalse(self.m.prefix_matches(
+            b'WINEPREFIX=relative/prefix\0', 'relative/prefix'))
