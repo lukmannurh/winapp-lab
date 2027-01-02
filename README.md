@@ -380,7 +380,7 @@ resident for a virtual service.
 
 ```sh
 cargo build --offline --release        # winrun, wine-harness, wlab-capture
-cargo test --offline --workspace       # 77 unit tests, no Wine, no display
+cargo test --offline --workspace       # 81 unit tests, no Wine, no display
 ```
 
 | Binary | Replaces | Commands |
