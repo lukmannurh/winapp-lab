@@ -43,6 +43,32 @@ pub fn check_url(url: &str) -> Result<String, String> {
     Ok(name)
 }
 
+/// curl arguments for a download. The protocol pins keep a redirect from
+/// leaving https, even though check_url already refuses a plain http URL.
+/// --max-time bounds a stalled peer that keeps the socket open.
+fn curl_args(url: &str, part: &str) -> Vec<String> {
+    vec![
+        "-fL".to_string(),
+        "--proto".to_string(),
+        "=https".to_string(),
+        "--proto-redir".to_string(),
+        "=https".to_string(),
+        "--retry".to_string(),
+        "2".to_string(),
+        "--connect-timeout".to_string(),
+        "60".to_string(),
+        "--max-time".to_string(),
+        "1800".to_string(),
+        "--max-filesize".to_string(),
+        MAX_DOWNLOAD.to_string(),
+        "-A".to_string(),
+        "winrun-lab".to_string(),
+        "-o".to_string(),
+        part.to_string(),
+        url.to_string(),
+    ]
+}
+
 fn download(url: &str, dest: &Path) -> Result<PathBuf, String> {
     let name = check_url(url)?;
     std::fs::create_dir_all(dest)
@@ -51,20 +77,7 @@ fn download(url: &str, dest: &Path) -> Result<PathBuf, String> {
     let part = PathBuf::from(format!("{}.part", tar.display()));
     println!("download {}", url);
     let status = Command::new("curl")
-        .args([
-            "-fL",
-            "--retry",
-            "2",
-            "--connect-timeout",
-            "60",
-            "--max-filesize",
-            &MAX_DOWNLOAD.to_string(),
-            "-A",
-            "winrun-lab",
-            "-o",
-            &part.to_string_lossy(),
-            url,
-        ])
+        .args(curl_args(url, &part.to_string_lossy()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -292,6 +305,17 @@ mod tests {
             check_url("https://example.com/a/b/wine-1.tar.xz").unwrap(),
             "wine-1.tar.xz"
         );
+    }
+
+    #[test]
+    fn curl_stays_on_https_and_has_a_deadline() {
+        let args = curl_args("https://example.com/wine.tar.xz", "/tmp/x.part");
+        let pos = |needle: &str| args.iter().position(|a| a == needle);
+        assert_eq!(args[pos("--proto").unwrap() + 1], "=https");
+        assert_eq!(args[pos("--proto-redir").unwrap() + 1], "=https");
+        assert_eq!(args[pos("--max-time").unwrap() + 1], "1800");
+        assert!(args[pos("--max-filesize").unwrap() + 1] == MAX_DOWNLOAD.to_string());
+        assert_eq!(args.last().unwrap(), "https://example.com/wine.tar.xz");
     }
 
     #[test]
