@@ -133,8 +133,22 @@ ps -o pid,ppid -p <pid>   # induk 1265, systemd --user
 
 Peluncur memakai `Xvfb :99` sendiri dan mengabaikan `DISPLAY=:98`. Setelah
 proses induk selesai, `Xvfb` dipindah ke `systemd --user` dan tetap hidup.
-Efeknya menumpuk: satu layar per perintah. Perbaikan belum dikirim. Butir ini
-masuk roadmap P1 sebagai P1-7.
+Efeknya menumpuk: satu layar per perintah.
+
+Status: AUTO-FIXED di PR #36 (`fix/display-ownership`). Launcher mencatat pid,
+waktu mulai `/proc/<pid>/stat`, dan nama proses saat ia menyalakan server.
+`capture` dan `vcapture` mematikan server yang mereka nyalakan sendiri; `stop`
+mematikan server yang ditinggal perintah sebelumnya. Kepemilikan diperiksa
+sebelum ada sinyal, jadi pid yang dipakai ulang dan proses asing tidak
+disentuh.
+
+| Ukuran | `main` f7ec5db | Branch PR #36 |
+| --- | --- | --- |
+| `winrun capture` 2 detik | `Xvfb` 0 lalu 1 | `Xvfb` 0 lalu 0 |
+| `python3 winrun.py capture` 2 detik | `Xvfb` 0 lalu 1 | `Xvfb` 0 lalu 0 |
+| `python3 winrun.py vcapture --frames 20` | 20 baris JSONL, `Xvfb` tertinggal | 20 baris JSONL, `Xvfb` 0 |
+| `winrun run` lalu `winrun stop` | `Xvfb` 1 tertinggal | `display server stopped`, `Xvfb` 0 |
+| Berkas keluaran | mp4 5258 B, 20 bingkai | sama |
 
 ### Log Auto-Fix
 
@@ -145,6 +159,7 @@ masuk roadmap P1 sebagai P1-7.
 | AF-08-3 | `winrun.py:235` | `NameError: subprocess` di jalur display | `import subprocess` lokal, argv | uji `services display` lulus, PR #19 |
 | AF-10-1 | `rust/harness/src/winesetup.rs:46-75` | curl mengikuti pengalihan tanpa pin protokol dan tanpa batas waktu | `curl_args` dengan `--proto`, `--proto-redir`, `--max-time` | 64 uji lulus, argumen dijalankan nyata, PR #22 |
 | AF-12-1 | `capture-rs/src/main.rs` | salinan referensi 4 MB per bingkai | salin hanya baris yang berubah | JSONL identik, hemat 11% sampai 29% CPU |
+| AF-25-1 | `rust/winapp/src/display.rs`, `winrun.py` | peluncur tidak menghentikan `Xvfb` yang ia nyalakan | catatan pemilik (pid, waktu mulai, nama), `Drop` di Rust dan `finally` di Python, `stop` mematikan catatan | `Xvfb` 0 lalu 0 pada empat jalur; 45 Python dan 53 Rust lulus; PR #36 |
 
 Sebelum dan sesudah, diukur:
 
@@ -160,17 +175,53 @@ Sebelum dan sesudah, diukur:
 ## 4. Hasil eksak
 
 - 800 skenario bernomor, 800 ID unik, 0 duplikat.
-- `PASS` 618, `FAIL` 49, `AUTO-FIXED` 5, `CATATAN` 89, `[B]` 18, `DUGAAN` 19,
-  2 keputusan roadmap. Jumlah seluruhnya 800.
+- `PASS` 618, `FAIL` 48, `AUTO-FIXED` 6, `CATATAN` 89, `[B]` 18, `DUGAAN` 19,
+  2 keputusan roadmap. Jumlah seluruhnya 800. Satu `FAIL` (F-25-1) berubah
+  menjadi `AUTO-FIXED` lewat PR #36; berkas batch tetap memuat status saat
+  batch itu ditulis.
 - ID berjalan dari S0351 sampai S1300. Tiga blok tidak dipakai: S0701 sampai
   S0750, S0901 sampai S0950, S1101 sampai S1150. Total 150 nomor kosong. Tiap
   blok bertepatan dengan batch yang berhenti pada bentuk prosa.
 - Uji otomatis pada pohon `main` hari ini: Rust 63 lulus (50 `winapp`,
-  13 `harness`), Python 38 lulus dalam 0,69 detik.
+  13 `harness`), Python 40 lulus dalam 0,04 detik. Branch `fix/display-ownership`:
+  45 Python dan 53 `winapp` lulus.
 - Branch perbaikan menambah uji: `fix/capture-suffix` 40 uji Python,
   `test/capture-rs-args` dan `fix/capture-help-exit` 76 uji Rust,
   `fix/wine-path-fallback` 52 uji `winapp`.
 - Clippy `-D warnings`: 0 temuan. `cargo fmt --all --check`: bersih.
+
+### Beban 10.000 bingkai
+
+Dua puluh putaran `wlab-capture --frames 500 --fps 30 --size 1366x768`,
+sekuensial, satu server `Xvfb` untuk seluruh rangkaian, satu berkas JSONL untuk
+seluruh rangkaian.
+
+| Ukuran | Hasil |
+| --- | --- |
+| Bingkai tercatat | 10.000, 20 dari 20 putaran rc=0 |
+| Dinding total | 334,6 detik |
+| CPU pengguna, CPU sistem | 5,69 detik, 0,31 detik |
+| CPU per bingkai | 0,60 ms, 1,80 persen dari satu inti |
+| RSS puncak | 11.392 KB |
+| Sebaran RSS putaran 1 sampai 20 | 11.136 sampai 11.392 KB, tanpa arah naik |
+| Keluaran JSONL | 75.073 B |
+| `Xvfb` selama dan sesudah | 1 selama rangkaian, 0 sesudah `stop` |
+
+Angka ini mengukur biaya loop salin dan pencatatan, bukan biaya kompositor
+Windows: host tidak punya DXGI atau WGC.
+
+### Kesetaraan dua launcher
+
+Tujuh perintah dijalankan pada launcher Rust dan launcher Python, lalu kode
+keluar dan keluaran dibandingkan: `--help`, `doctor`, `probe --json`, `capture`
+tanpa argumen, `stop`, perintah tak dikenal, dan `services` dengan argumen
+salah.
+
+| Ukuran | Hasil |
+| --- | --- |
+| Kode keluar sama | 7 dari 7 |
+| `probe --json` | objek sama persis, berbeda hanya spasi JSON |
+| Baris pertama keluaran sama | 6 dari 7 |
 
 ## 5. Perbandingan sumber daya
 
@@ -193,7 +244,7 @@ Sebelum dan sesudah, diukur:
 | Kriteria | Saat ini (hibrida) | Full Rust | C++20/23 |
 | --- | --- | --- | --- |
 | Sumber kebenaran perintah | dua | satu | satu |
-| Uji | 101, 38 Python dan 63 Rust | 101 tanpa tulis ulang | 0 tanpa tulis ulang |
+| Uji | 103 di `main`: 40 Python dan 63 Rust; 111 di branch PR #36: 45 Python dan 66 Rust | 103 tanpa tulis ulang | 0 tanpa tulis ulang |
 | Waktu mulai | 0,662 ms atau 35,465 ms | 0,594 ms | 0,438 ms |
 | Ukuran biner kosong | - | 332.416 B | 14.336 B |
 | Loop salin 600 bingkai | 0,121 ms per bingkai | 0,121 ms | 0,109 ms |
@@ -228,13 +279,13 @@ P1:
 4. `--help` mengembalikan 0.
 5. Pemindaian rahasia di CI.
 6. `cargo build --release` di CI.
-7. Hentikan `Xvfb` yang diluncurkan peluncur saat perintah selesai (F-25-1).
+7. Hentikan `Xvfb` yang diluncurkan peluncur saat perintah selesai (F-25-1). Selesai di PR #36.
 
 P2:
 
 1. Pensiunkan jalur Python setelah Rust setara.
-2. Uji kesetaraan dua jalur di CI.
-3. Uji beban 10.000 bingkai dan RSS.
+2. Uji kesetaraan dua jalur di CI. Pengukuran manual ada di bagian 0.
+3. Uji beban 10.000 bingkai dan RSS. Selesai, hasil di bagian 0.
 4. Berkas pembanding untuk regresi keluaran capture.
 5. Pin versi Rust.
 6. Cache cargo.
@@ -249,8 +300,8 @@ P3, tertahan:
 
 | Objek | Tautan | Status |
 | --- | --- | --- |
-| PR #19 | https://github.com/lukmannurh/winrun-lab/pull/19 | terbuka, CI success |
-| PR #20 | https://github.com/lukmannurh/winrun-lab/pull/20 | terbuka, CI success |
+| PR #19 | https://github.com/lukmannurh/winrun-lab/pull/19 | merged, CI success |
+| PR #20 | https://github.com/lukmannurh/winrun-lab/pull/20 | merged, CI success |
 | PR #21 | https://github.com/lukmannurh/winrun-lab/pull/21 | terbuka, CI success |
 | PR #22 | https://github.com/lukmannurh/winrun-lab/pull/22 | terbuka, CI success |
 | PR #26 | https://github.com/lukmannurh/winrun-lab/pull/26 | draft, dokumen RFC |
@@ -261,6 +312,7 @@ P3, tertahan:
 | PR #32 | https://github.com/lukmannurh/winrun-lab/pull/32 | terbuka, pindai rahasia dan build rilis, 3 pemeriksaan success |
 | PR #33 | https://github.com/lukmannurh/winrun-lab/pull/33 | terbuka, cadangan Wine dari PATH, CI success |
 | PR #34 | https://github.com/lukmannurh/winrun-lab/pull/34 | terbuka, dokumen ini dan seluruh berkas batch |
+| PR #36 | https://github.com/lukmannurh/winrun-lab/pull/36 | terbuka, F-25-1, CI queued saat ditulis |
 | Issue #23 | https://github.com/lukmannurh/winrun-lab/issues/23 | terbuka |
 | Issue #24 | https://github.com/lukmannurh/winrun-lab/issues/24 | terbuka |
 | Issue #25 | https://github.com/lukmannurh/winrun-lab/issues/25 | terbuka |
