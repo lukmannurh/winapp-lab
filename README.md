@@ -68,7 +68,9 @@ Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
 9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
 card, or KVM), interleaved runs so load drift hits both sides. The
 launcher is Rust when setup could build it: `winrun --help` takes
-about 7 ms against about 68 ms for the Python fallback, and a
+about 0.75 ms against about 38 ms for the Python fallback, median of 15
+runs on 2 January 2027 on the tencent VM (AMD EPYC 9754, 2 vCPU,
+7.4 GiB, Wine 9.0), and a
 small CLI app (`hostname.exe`) costs a median 0.033 s CPU in both.
 Wall time is where the lab pulls away: the launcher keeps the Wine
 server and its services resident between trials (`wineserver -p`
@@ -177,6 +179,13 @@ job reads the result; `probe --json` works the same way:
 ./winrun doctor --json
 ./winrun probe --json
 ```
+
+`doctor` runs ten checks: Wine, the runtime directory, `ffmpeg`,
+`ffprobe`, `Xvfb`, `xdotool`, `xdpyinfo`, `pactl`, PipeWire and
+`vulkaninfo`. A missing optional tool fails only its own check; the rest
+still report. On the discovery VM, without PipeWire and `vulkaninfo`,
+eight of the ten passed. The three patch DLLs are reported as `INFO`,
+not as checks, because they are optional.
 
 Run a Windows application:
 
@@ -301,7 +310,7 @@ evidence. It ran the 963 MB app on a shared Linux machine with no
 GPU and about 0.7 GB peak RSS for the render.
 
 Retested 1 January 2027 after the capture merge, same five apps, one
-at a time: doctor 9 of 9, Notepad++ and SumatraPDF GUI screenshots pass,
+at a time: doctor passed every check it ran, Notepad++ and SumatraPDF GUI screenshots pass,
 Everything GUI screenshot passes,
 Plink 0.85 prints its release, Blender `--version` passes, the Cycles
 render above repeats at 687 MB peak RSS (33.3 s wall on a loaded
@@ -327,12 +336,12 @@ render. Files 14: save and reopen `.blend`, export OBJ, FBX, glTF,
 STL, PLY and USD, import OBJ and STL back, text block, image save,
 undo. GUI 2: OpenGL and Vulkan on the virtual display,
 screenshot-verified. The same run counted 24 lab code checks: help,
-bad arguments, doctor 9 of 9, probe, setup check, display service,
+bad arguments, doctor passing every check it ran, probe, setup check, display service,
 vcapture, capture, stop, and service files present, all pass. Two test
 bugs were fixed on the way: undo needs `undo_push` in background mode,
 and an empty scene has no world until one is created. A machine restart
 had dropped the system tools; `./winrun setup` restored them and doctor
-returned to 9 of 9 before the render and GUI batches.
+reported every check as passing again before the render and GUI batches.
 
 Apps came from their official release pages. The 32-bit 7-Zip standalone
 `7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
@@ -371,7 +380,7 @@ resident for a virtual service.
 
 ```sh
 cargo build --offline --release        # winrun, wine-harness, wlab-capture
-cargo test --offline --workspace       # 50 unit tests, no Wine, no display
+cargo test --offline --workspace       # 81 unit tests, no Wine, no display
 ```
 
 | Binary | Replaces | Commands |
