@@ -334,6 +334,14 @@ fn dirty_rect(prev: Option<&[u8]>, cur: &[u8], w: usize, h: usize) -> Option<[i3
     if prev == cur {
         return None;
     }
+    // Compare colour only. ffmpeg x11grab forces alpha 255 on every
+    // pixel, so an alpha-only difference is invisible in that path too.
+    // Masking alpha here removes the per-frame alpha fill pass over the
+    // whole frame (4.2 MB read-modify-write at 1366x768) that the old
+    // code ran before comparing. Alpha is filled only for a raw dump.
+    fn px(row: &[u8], i: usize) -> u32 {
+        u32::from_le_bytes([row[i], row[i + 1], row[i + 2], 0])
+    }
     let stride = w * 4;
     let mut top: Option<usize> = None;
     let mut bottom = 0usize;
@@ -345,16 +353,19 @@ fn dirty_rect(prev: Option<&[u8]>, cur: &[u8], w: usize, h: usize) -> Option<[i3
         if a == b {
             continue;
         }
+        let mut lo = 0usize;
+        while lo + 4 <= stride && px(a, lo) == px(b, lo) {
+            lo += 4;
+        }
+        if lo >= stride {
+            continue;
+        }
         if top.is_none() {
             top = Some(y);
         }
         bottom = y;
-        let mut lo = 0usize;
-        while lo + 4 <= stride && a[lo..lo + 4] == b[lo..lo + 4] {
-            lo += 4;
-        }
         let mut hi = stride;
-        while hi >= lo + 4 && a[hi - 4..hi] == b[hi - 4..hi] {
+        while hi >= lo + 4 && px(a, hi - 4) == px(b, hi - 4) {
             hi -= 4;
         }
         left = left.min(lo / 4);
@@ -600,15 +611,16 @@ fn main() {
                 eprintln!("wlab-capture: XShmGetImage gagal pada bingkai {i}");
                 break;
             }
-            if !a.keep_alpha {
-                // ffmpeg x11grab writes alpha 255 for every pixel. Xvfb leaves
-                // the alpha byte at 0. Fill it so both paths emit the same
-                // bytes for the same screen.
-                for px in cur_buf.as_chunks_mut::<4>().0 {
-                    px[3] = 255;
-                }
-            }
             if !dumped && !a.raw_frame.is_empty() {
+                if !a.keep_alpha {
+                    // ffmpeg x11grab writes alpha 255 for every pixel.
+                    // Xvfb leaves the alpha byte at 0. Fill it for the
+                    // raw dump so both paths emit the same bytes. This
+                    // runs once, not per frame: dirty_rect masks alpha.
+                    for px in cur_buf.as_chunks_mut::<4>().0 {
+                        px[3] = 255;
+                    }
+                }
                 if let Err(e) = std::fs::write(&a.raw_frame, &cur_buf[..]) {
                     eprintln!(
                         "wlab-capture: raw frame {} tidak bisa ditulis: {e}",
@@ -828,6 +840,16 @@ mod tests {
     fn first_frame_is_fully_dirty() {
         let cur = vec![0u8; 4 * 4 * 4];
         assert_eq!(dirty_rect(None, &cur, 4, 4), Some([0, 0, 4, 4]));
+    }
+
+    #[test]
+    fn alpha_only_difference_has_no_dirty_rect() {
+        // ffmpeg forces alpha 255, so alpha alone never shows as dirty.
+        let prev = vec![10u8, 20, 30, 0, 40, 50, 60, 0];
+        let cur = vec![10u8, 20, 30, 255, 40, 50, 60, 255];
+        assert_eq!(dirty_rect(Some(&prev), &cur, 2, 1), None);
+        let cur2 = vec![10u8, 20, 31, 255, 40, 50, 60, 255];
+        assert_eq!(dirty_rect(Some(&prev), &cur2, 2, 1), Some([0, 0, 1, 1]));
     }
 
     #[test]

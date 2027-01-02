@@ -63,9 +63,9 @@ manual testing.
 | Blender 5.3.1 | **GUI OpenGL + Vulkan pass**, about 1.18 GB RSS, screenshot verified | Vulkan GUI exits silently | Published minimum: 8 GB RAM, GPU with 2 GB VRAM |
 | Light apps | Notepad++, SumatraPDF, Everything, Plink: **all pass**, GUI screenshot-verified | Same Wine base, no screenshot service | Native baseline |
 | Repeated trial start | **0.046 s** median (`hostname.exe`) | 5.423 s median | Manual, every trial |
-| Capture | Dirty-row sync; CPU about **0.37 s to 0.26 s** at 1366x768 | No capture service | Manual observation |
+| Capture | Alpha-masked compare, no per-frame fill; CPU about **45% lower** at 1366x768 | No capture service | Manual observation |
 
-Latest, 2 January 2027: **130 tests pass** (49 Python + 81 Rust).
+Latest, 2 January 2027: **131 tests pass** (49 Python + 82 Rust).
 CI is green on `launcher`, `secret-scan`, and `release-build`.
 
 Why it is fast:
@@ -73,11 +73,18 @@ Why it is fast:
 - **Boot paid once.** The Wine server stays resident between trials.
   First run after `winrun stop` pays about 2.3 to 4.9 s warmup.
   Idle resident server: about 43 MB RSS. `WINAPP_PERSIST=0` opts out.
+  Warm runs check one marker pid instead of spawning `wineserver -p`
+  and scanning all of `/proc`: overhead over plain Wine on the same
+  resident server fell to about 1.5 to 3 ms per run (2 January 2027).
 - **Rust launcher.** `winrun --help` about 0.75 ms against about
   38 ms for the Python fallback (median of 15, 2 January 2027).
   The launcher execs into Wine, so it holds no RAM while the app runs.
 - **Light by default.** About 673 MB installed against about
-  1.15 GB, capture at about 0.22 ms per frame, one software-render
+  1.15 GB; setup also trims older installs in place (178 MB
+  reclaimable measured on the lab runtime, 2 January 2027). Capture
+  compares colour only and fills alpha once for a raw dump, not per
+  frame: 150 static frames at 1366x768 cost about 0.06 s CPU against
+  about 0.11 s before. One software-render
   thread (lavapipe `vkcube` 1920x1080: about 87 fps against about
   70 fps with two or four threads on this CPU quota).
 
@@ -196,7 +203,7 @@ argument list, so the Windows application never sees them:
 ```
 
 Run the launcher tests without Wine, Xvfb, or a network. On
-2 January 2027 the suites counted 49 Python tests and 81 Rust tests:
+2 January 2027 the suites counted 49 Python tests and 82 Rust tests:
 
 ```bash
 python3 -m unittest discover -s tests

@@ -26,6 +26,18 @@ The target is a Linux machine without a GPU, with about 512 MB RAM for light app
 - Setup hardlinks the prefix DLL copies to the identical runtime files. Measured 1 Jan 2027: 754 files, 305 MB saved, hash-identical before linking.
 - `./setup.sh --slim` also drops the 32-bit DLL set (about 294 MB) for 64-bit apps only.
 - Wine sync uses fsync by default on kernels 5.16 and newer, esync only with a high file-descriptor limit, server sync otherwise. `WINAPP_SYNC=off` forces server sync. The Vulkan compat layer loads only for GUI runs.
+- Setup trims an older portable runtime in place: headers, man pages,
+  static `.a` libraries, and Wine build tools. Measured 2 Jan 2027:
+  178 MB reclaimable on the lab runtime. System Wine is never touched.
+- Warm runs check one marker pid instead of spawning `wineserver -p`
+  and scanning all of `/proc`. A stale marker falls back to the full
+  path, so the worst case is one cold start.
+- Capture compares colour only (ffmpeg forces alpha 255, so alpha
+  alone is never dirty) and fills alpha once for a raw dump. Static
+  150-frame capture CPU at 1366x768: about 0.11 s before, about
+  0.06 s after, measured 2 Jan 2027.
+- Xvfb runs with `-noreset`, so the virtual display keeps its state
+  between trials instead of resetting on last-client disconnect.
 - Setup strips unneeded symbols from Wine ELF files when `strip` is present: 47 files, about 1.5 MB saved, measured 1 Jan 2027. PE DLLs are left alone.
 - `winemenubuilder.exe` is disabled; no menu-builder process runs for a test prefix.
 

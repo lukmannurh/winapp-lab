@@ -125,33 +125,67 @@ fn prefix_matches(environ: &[u8], want: &Path) -> bool {
     !text.is_empty() && Path::new(text).is_absolute() && norm(Path::new(text)) == norm(want)
 }
 
-/// True when a wineserver for `prefix` is already resident. A wineserver
+/// Pid of the resident wineserver for `prefix`, if any. A wineserver
 /// from another prefix used to count as ours, which skipped the warmup and
 /// left the app waiting for its own services.
-fn server_running(prefix: &Path) -> bool {
-    let entries = match std::fs::read_dir("/proc") {
-        Ok(e) => e,
-        Err(_) => return false,
-    };
+fn server_pid(prefix: &Path) -> Option<u32> {
+    let entries = std::fs::read_dir("/proc").ok()?;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if !name.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
-        if let Ok(cmd) = std::fs::read(entry.path().join("cmdline")) {
-            let first = cmd.split(|b| *b == 0).next().unwrap_or(&[]);
-            if !first.ends_with(b"wineserver") {
-                continue;
-            }
-            if let Ok(environ) = std::fs::read(entry.path().join("environ")) {
-                if prefix_matches(&environ, prefix) {
-                    return true;
-                }
-            }
+        if pid_is_server(&entry.path(), prefix) {
+            return name.parse().ok();
         }
     }
-    false
+    None
+}
+
+fn pid_is_server(proc_dir: &Path, prefix: &Path) -> bool {
+    let Ok(cmd) = std::fs::read(proc_dir.join("cmdline")) else {
+        return false;
+    };
+    let first = cmd.split(|b| *b == 0).next().unwrap_or(&[]);
+    if !first.ends_with(b"wineserver") {
+        return false;
+    }
+    match std::fs::read(proc_dir.join("environ")) {
+        Ok(environ) => prefix_matches(&environ, prefix),
+        Err(_) => false,
+    }
+}
+
+/// Marker proving persistence was already asserted for this prefix.
+/// The warm path used to spawn `wineserver -p` and scan all of /proc on
+/// every run. With a live marker pid the warm path only checks that one
+/// process. A stale or foreign marker falls back to the full path, so
+/// the worst case is one cold start, never a wrong server.
+fn marker_path(prefix: &Path) -> Option<PathBuf> {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in prefix.to_string_lossy().bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let dir = crate::cfg::runtime_dir().ok()?;
+    Some(dir.join(format!("winrun-server-{:016x}", hash)))
+}
+
+fn marker_pid(prefix: &Path) -> Option<u32> {
+    let text = std::fs::read_to_string(marker_path(prefix)?).ok()?;
+    let pid: u32 = text.trim().parse().ok()?;
+    if pid_is_server(&PathBuf::from(format!("/proc/{}", pid)), prefix) {
+        Some(pid)
+    } else {
+        None
+    }
+}
+
+fn write_marker(prefix: &Path) {
+    if let (Some(path), Some(pid)) = (marker_path(prefix), server_pid(prefix)) {
+        let _ = std::fs::write(path, pid.to_string());
+    }
 }
 
 pub fn toast_forward(args: &[String]) {
@@ -256,27 +290,31 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
         .map(|v| v != "0")
         .unwrap_or(true)
     {
-        let warm = server_running(&cfg.prefix);
-        let mut server = Command::new(&cfg.wineserver);
-        server.arg("-p");
-        for (k, v) in &env {
-            server.env(k, v);
-        }
-        server
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let _ = server.status();
-        if !warm {
-            let mut boot = Command::new(&cfg.wine);
-            boot.arg("wineboot").arg("--init");
+        // Fast path: persistence already asserted for a live server.
+        if marker_pid(&cfg.prefix).is_none() {
+            let warm = server_pid(&cfg.prefix).is_some();
+            let mut server = Command::new(&cfg.wineserver);
+            server.arg("-p");
             for (k, v) in &env {
-                boot.env(k, v);
+                server.env(k, v);
             }
-            boot.stdin(Stdio::null())
+            server
+                .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
-            let _ = boot.status();
+            let _ = server.status();
+            if !warm {
+                let mut boot = Command::new(&cfg.wine);
+                boot.arg("wineboot").arg("--init");
+                for (k, v) in &env {
+                    boot.env(k, v);
+                }
+                boot.stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let _ = boot.status();
+            }
+            write_marker(&cfg.prefix);
         }
     }
 

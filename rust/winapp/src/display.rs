@@ -253,7 +253,15 @@ pub fn ensure_display(cfg: &Config, dual: bool) -> Result<Option<u32>, String> {
     let geometry = format!("{}x{}x24", w, h);
     let pid = spawn_quiet(
         "Xvfb",
-        &[&cfg.display, "-screen", "0", &geometry, "-nolisten", "tcp"],
+        &[
+            &cfg.display,
+            "-screen",
+            "0",
+            &geometry,
+            "-nolisten",
+            "tcp",
+            "-noreset",
+        ],
         &env,
     )
     .map_err(|e| format!("cannot start Xvfb: {}", e))?;

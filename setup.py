@@ -204,6 +204,10 @@ def safe_members(tf, dest):
             continue
         if m.name.endswith('.a'):
             continue
+        if len(parts) > 2 and parts[1] == 'bin' and parts[2] in (
+                'widl', 'winebuild', 'winecpp', 'winedump', 'wineg++',
+                'winegcc', 'winemaker', 'wmc', 'wrc', 'function_grep.pl'):
+            continue
         if m.issym() or m.islnk():
             link = os.path.realpath(os.path.join(dest, os.path.dirname(m.name),
                                                  m.linkname))
@@ -471,6 +475,55 @@ def strip_elf(check_only=False):
     return saved
 
 
+def trim_runtime(check_only=False):
+    """Trim an existing portable runtime in place.
+
+    Fresh extracts already skip headers, man pages, static libraries,
+    and build tools, but an older install keeps them: about 176 MB on
+    the lab runtime that no test app loads. Only the project runtime
+    under runtime/wine is touched, never a system Wine.
+    """
+    if not os.path.isdir(WINE_DIR):
+        return
+    targets = [os.path.join(WINE_DIR, 'include'),
+               os.path.join(WINE_DIR, 'share', 'man')]
+    for tool in ('widl', 'winebuild', 'winecpp', 'winedump', 'wineg++',
+                 'winegcc', 'winemaker', 'wmc', 'wrc', 'function_grep.pl'):
+        targets.append(os.path.join(WINE_DIR, 'bin', tool))
+    for base, _dirs, files in os.walk(os.path.join(WINE_DIR, 'lib')):
+        for name in files:
+            if name.endswith('.a'):
+                targets.append(os.path.join(base, name))
+    saved = 0
+    for target in targets:
+        if not os.path.lexists(target):
+            continue
+        if os.path.isdir(target) and not os.path.islink(target):
+            for base, _dirs, files in os.walk(target):
+                for name in files:
+                    try:
+                        saved += os.path.getsize(os.path.join(base, name))
+                    except OSError:
+                        pass
+            if not check_only:
+                shutil.rmtree(target, ignore_errors=True)
+        else:
+            try:
+                saved += os.path.getsize(target)
+            except OSError:
+                pass
+            if not check_only:
+                try:
+                    os.remove(target)
+                except OSError:
+                    pass
+    if saved:
+        log("wine", "trim: %s build-only files, %d MB %s" % (
+            "would remove" if check_only else "removed",
+            saved // 1_000_000,
+            "reclaimable" if check_only else "saved"))
+
+
 def slim_wine(check_only=False):
     """64-bit-only profile: drop the 32-bit Windows DLL set.
 
@@ -700,6 +753,7 @@ def main(argv=None):
     build_vk_compat(a.check)
     ok = install_wine(a.check, a.system_wine, a.keep_tar) and ok
     if wine_ready():
+        trim_runtime(a.check)
         strip_elf(a.check)
     if wine_ready() and a.slim:
         slim_wine(a.check)

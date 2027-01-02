@@ -68,6 +68,24 @@ Wine synchronisation defaults to fsync on kernels 5.16 and newer
 (`WINAPP_SYNC=off` forces server sync). The Vulkan compat layer
 loads only for GUI runs; background and CLI runs skip it.
 
+## 2 January 2027 upgrade pass
+
+- Capture: alpha is masked in the dirty compare and filled only for a
+  raw dump. The old per-frame alpha fill touched the whole 4.2 MB
+  frame at 1366x768. Static screen, 150 frames at 30 fps, interleaved
+  old/new: CPU about 0.114/0.106 s before, about 0.058/0.065 s after,
+  peak RSS unchanged at about 11.3 MB.
+- Warm run: a marker pid proves persistence was already asserted, so
+  the launcher skips the `wineserver -p` spawn and the full `/proc`
+  scan. Interleaved `hostname.exe` medians on the same resident
+  server: WinRun about 24.0 ms, plain Wine about 21.0 ms. Before the
+  marker the same comparison showed about 5.8 ms overhead.
+- Disk: setup trims older portable runtimes in place (headers, man
+  pages, `.a` files, build tools). `setup --check` on the lab runtime
+  reported 178 MB reclaimable. Fresh extracts now also skip the
+  build tools, about 2 MB.
+- Xvfb starts with `-noreset`.
+
 ## Damage tracking
 
 `XDamage` on the root window does not report drawing inside child

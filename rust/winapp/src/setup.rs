@@ -504,6 +504,17 @@ fn extract(tar: &Path, staging: &Path) -> Result<(), String> {
             "--exclude=*/include/*",
             "--exclude=*/share/man/*",
             "--exclude=*.a",
+            // Build tools no test app runs: about 2 MB.
+            "--exclude=*/bin/widl",
+            "--exclude=*/bin/winebuild",
+            "--exclude=*/bin/winecpp",
+            "--exclude=*/bin/winedump",
+            "--exclude=*/bin/wineg++",
+            "--exclude=*/bin/winegcc",
+            "--exclude=*/bin/winemaker",
+            "--exclude=*/bin/wmc",
+            "--exclude=*/bin/wrc",
+            "--exclude=*/bin/function_grep.pl",
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -899,6 +910,93 @@ fn strip_elf(cfg: &Config, check_only: bool) {
     }
 }
 
+/// Trim an existing portable runtime in place. Fresh extracts already
+/// skip headers, man pages, static libraries, and build tools, but an
+/// older install keeps them: measured 2 Jan 2027 on the lab runtime,
+/// about 176 MB that no test app loads. Only the project runtime under
+/// root/runtime/wine is touched, never a system Wine.
+fn trim_runtime(cfg: &Config, check_only: bool) {
+    let root = cfg.root.join("runtime/wine");
+    if !root.is_dir() {
+        return;
+    }
+    fn tree_size(path: &Path) -> u64 {
+        let mut total = 0u64;
+        let mut stack = vec![path.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            if let Ok(meta) = std::fs::symlink_metadata(&dir) {
+                if meta.is_file() {
+                    total += meta.len();
+                    continue;
+                }
+            }
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    stack.push(entry.path());
+                }
+            }
+        }
+        total
+    }
+    let mut targets: Vec<PathBuf> = vec![root.join("include"), root.join("share/man")];
+    for tool in [
+        "widl",
+        "winebuild",
+        "winecpp",
+        "winedump",
+        "wineg++",
+        "winegcc",
+        "winemaker",
+        "wmc",
+        "wrc",
+        "function_grep.pl",
+    ] {
+        targets.push(root.join("bin").join(tool));
+    }
+    let mut stack = vec![root.join("lib")];
+    while let Some(dir) = stack.pop() {
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().map(|e| e == "a").unwrap_or(false) {
+                    targets.push(path);
+                }
+            }
+        }
+    }
+    let mut saved = 0u64;
+    for target in targets {
+        if std::fs::symlink_metadata(&target).is_err() {
+            continue;
+        }
+        saved += tree_size(&target);
+        if !check_only {
+            if target.is_dir() && !target.is_symlink() {
+                let _ = std::fs::remove_dir_all(&target);
+            } else {
+                let _ = std::fs::remove_file(&target);
+            }
+        }
+    }
+    if saved > 0 {
+        log(
+            "wine",
+            &format!(
+                "trim: {} build-only files, {} MB {}",
+                if check_only {
+                    "would remove"
+                } else {
+                    "removed"
+                },
+                saved / 1_000_000,
+                if check_only { "reclaimable" } else { "saved" }
+            ),
+        );
+    }
+}
+
 /// 64-bit-only profile: drop the 32-bit Windows DLL set.
 fn slim_wine(cfg: &Config, check_only: bool) {
     let target = cfg.root.join("runtime/wine/lib/wine/i386-windows");
@@ -1181,6 +1279,7 @@ pub fn run(cfg: &Config, args: &[String]) -> i32 {
     build_vk_compat(cfg, opts.check);
     ok = install_wine(cfg, opts.check, opts.system_wine, opts.keep_tar) && ok;
     if wine_ready(cfg) {
+        trim_runtime(cfg, opts.check);
         strip_elf(cfg, opts.check);
     }
     if wine_ready(cfg) && opts.slim {

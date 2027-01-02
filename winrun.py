@@ -316,7 +316,7 @@ def ensure_display(dual=False):
     if dual:
         p = subprocess.Popen(['Xorg', DISPLAY, '-config',
                               os.path.join(ROOT, 'config', 'xorg-dummy.conf'),
-                              '-noreset', '-nolisten', 'tcp'],
+                              '-noreset', '-nolisten', 'tcp', '-noreset'],
                              env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(display_up, timeout=10.0)
         # Argumen array, bukan string shell: tidak ada shell yang menafsirkan
@@ -340,7 +340,7 @@ def ensure_display(dual=False):
         return p
     res = os.environ.get('WINAPP_RESOLUTION','')
     w, h = (res.split('x') if 'x' in res else CFG['resolution'])
-    p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'],
+    p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp', '-noreset'],
                          env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(display_up)
     note_display(p, 'Xvfb')
@@ -495,6 +495,49 @@ def prefix_matches(environ, want):
         return path.rstrip('/') or '/'
     return norm(text) == norm(want)
 
+def _marker_path():
+    h = 0xcbf29ce484222325
+    for byte in PREFIX.encode():
+        h = ((h ^ byte) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return os.path.join(runtime_dir(), 'winrun-server-%016x' % h)
+
+
+def _pid_is_server(pid):
+    try:
+        with open('/proc/%s/cmdline' % pid, 'rb') as f:
+            first = f.read().split(b'\0')[0]
+        if not first.endswith(b'wineserver'):
+            return False
+        with open('/proc/%s/environ' % pid, 'rb') as f:
+            return prefix_matches(f.read(), PREFIX)
+    except OSError:
+        return False
+
+
+def marker_live():
+    """True when persistence was already asserted for a live server.
+
+    Skips the wineserver -p spawn and the full /proc scan on warm
+    runs. A stale marker falls back to the full path.
+    """
+    try:
+        with open(_marker_path()) as f:
+            return _pid_is_server(f.read().strip())
+    except (OSError, ValueError):
+        return False
+
+
+def write_marker():
+    try:
+        for name in os.listdir('/proc'):
+            if name.isdigit() and _pid_is_server(name):
+                with open(_marker_path(), 'w') as f:
+                    f.write(name)
+                return
+    except OSError:
+        pass
+
+
 def server_running(prefix=None):
     """True when a wineserver for this prefix is already resident.
 
@@ -578,16 +621,18 @@ def run_app(exe, args, is_app=False):
     if os.environ.get('WINAPP_PERSIST', '1') != '0':
         import subprocess
         try:
-            warm = server_running()
-            subprocess.run([WINESERVER, '-p'], env=env,
-                           stdin=subprocess.DEVNULL,
-                           stdout=subprocess.DEVNULL,
-                           stderr=subprocess.DEVNULL)
-            if not warm:
-                subprocess.run([WINE, 'wineboot', '--init'], env=env,
+            if not marker_live():
+                warm = server_running()
+                subprocess.run([WINESERVER, '-p'], env=env,
                                stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
+                if not warm:
+                    subprocess.run([WINE, 'wineboot', '--init'], env=env,
+                                   stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+                write_marker()
         except OSError:
             pass
     # No forced nice level: on a dedicated agent or VPS the app under
