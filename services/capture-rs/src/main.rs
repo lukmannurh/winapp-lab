@@ -190,6 +190,7 @@ impl Xlib {
     }
 }
 
+#[derive(Debug)]
 struct Args {
     display: String,
     width: usize,
@@ -212,6 +213,14 @@ fn usage() -> ! {
 
 fn parse_args() -> Args {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    parse_args_from(&argv).unwrap_or_else(|msg| {
+        eprintln!("{msg}");
+        usage()
+    })
+}
+
+// Pure parser. Returns the message that the caller prints before usage().
+fn parse_args_from(argv: &[String]) -> Result<Args, String> {
     let mut display = String::from(":99");
     let mut size = String::from("1024x600");
     let mut frames: i64 = 30;
@@ -222,44 +231,38 @@ fn parse_args() -> Args {
     let mut damage = false;
     let mut i = 0;
     while i < argv.len() {
-        let need = |i: usize| -> String {
-            match argv.get(i + 1) {
-                Some(v) => v.clone(),
-                None => {
-                    eprintln!("wlab-capture: nilai untuk {} tidak ada", argv[i]);
-                    std::process::exit(2)
-                }
-            }
+        let need = |i: usize| -> Result<String, String> {
+            argv.get(i + 1)
+                .cloned()
+                .ok_or_else(|| format!("wlab-capture: nilai untuk {} tidak ada", argv[i]))
         };
         match argv[i].as_str() {
             "--display" => {
-                display = need(i);
+                display = need(i)?;
                 i += 2;
             }
             "--size" => {
-                size = need(i);
+                size = need(i)?;
                 i += 2;
             }
             "--frames" => {
-                frames = need(i).parse().unwrap_or_else(|_| {
-                    eprintln!("wlab-capture: --frames harus angka");
-                    std::process::exit(2)
-                });
+                frames = need(i)?
+                    .parse()
+                    .map_err(|_| String::from("wlab-capture: --frames harus angka"))?;
                 i += 2;
             }
             "--fps" => {
-                fps = need(i).parse().unwrap_or_else(|_| {
-                    eprintln!("wlab-capture: --fps harus angka");
-                    std::process::exit(2)
-                });
+                fps = need(i)?
+                    .parse()
+                    .map_err(|_| String::from("wlab-capture: --fps harus angka"))?;
                 i += 2;
             }
             "--out" => {
-                out = need(i);
+                out = need(i)?;
                 i += 2;
             }
             "--raw-frame" => {
-                raw_frame = need(i);
+                raw_frame = need(i)?;
                 i += 2;
             }
             "--keep-alpha" => {
@@ -270,10 +273,7 @@ fn parse_args() -> Args {
                 damage = true;
                 i += 1;
             }
-            other => {
-                eprintln!("wlab-capture: argumen tidak dikenal: {other}");
-                usage();
-            }
+            other => return Err(format!("wlab-capture: argumen tidak dikenal: {other}")),
         }
     }
     let bad_display = !(display.starts_with(':')
@@ -282,32 +282,23 @@ fn parse_args() -> Args {
             .split('.')
             .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())));
     if bad_display {
-        eprintln!("wlab-capture: display harus :99");
-        std::process::exit(2);
+        return Err(String::from("wlab-capture: display harus :99"));
     }
     let parts: Vec<&str> = size.split('x').collect();
     let (width, height) = match parts.as_slice() {
         [a, b] => match (a.parse::<usize>(), b.parse::<usize>()) {
             (Ok(w), Ok(h)) => (w, h),
-            _ => {
-                eprintln!("wlab-capture: size harus WxH");
-                std::process::exit(2);
-            }
+            _ => return Err(String::from("wlab-capture: size harus WxH")),
         },
-        _ => {
-            eprintln!("wlab-capture: size harus WxH");
-            std::process::exit(2);
-        }
+        _ => return Err(String::from("wlab-capture: size harus WxH")),
     };
     if width == 0 || height == 0 || width > MAX_W || height > MAX_H {
-        eprintln!("wlab-capture: size maksimum 3840x2160");
-        std::process::exit(2);
+        return Err(String::from("wlab-capture: size maksimum 3840x2160"));
     }
     if !(1..=MAX_FRAMES).contains(&frames) || !(1..=MAX_FPS).contains(&fps) {
-        eprintln!("wlab-capture: frames 1..600, fps 1..30");
-        std::process::exit(2);
+        return Err(String::from("wlab-capture: frames 1..600, fps 1..30"));
     }
-    Args {
+    Ok(Args {
         display,
         width,
         height,
@@ -317,7 +308,7 @@ fn parse_args() -> Args {
         raw_frame,
         keep_alpha,
         damage,
-    }
+    })
 }
 
 // Bounding box of changed pixels between two BGRA frames, or None when every
@@ -689,5 +680,147 @@ fn main() {
             "wlab-capture {} frames, {} changed, {}x{} virtual, MIT-SHM, not DXGI or WGC",
             a.frames, changed, a.width, a.height
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn defaults_match_the_documented_usage() {
+        let a = parse_args_from(&[]).expect("empty argv is valid");
+        assert_eq!(a.display, ":99");
+        assert_eq!((a.width, a.height), (1024, 600));
+        assert_eq!((a.frames, a.fps), (30, 10));
+        assert_eq!(a.out, "-");
+        assert!(a.raw_frame.is_empty());
+        assert!(!a.keep_alpha);
+        assert!(!a.damage);
+    }
+
+    #[test]
+    fn every_flag_reaches_the_struct() {
+        let a = parse_args_from(&argv(&[
+            "--display",
+            ":1.0",
+            "--size",
+            "1366x768",
+            "--frames",
+            "600",
+            "--fps",
+            "30",
+            "--out",
+            "/tmp/o.jsonl",
+            "--raw-frame",
+            "/tmp/r.rgba",
+            "--keep-alpha",
+            "--damage",
+        ]))
+        .expect("valid argv");
+        assert_eq!(a.display, ":1.0");
+        assert_eq!((a.width, a.height), (1366, 768));
+        assert_eq!((a.frames, a.fps), (600, 30));
+        assert_eq!(a.out, "/tmp/o.jsonl");
+        assert_eq!(a.raw_frame, "/tmp/r.rgba");
+        assert!(a.keep_alpha);
+        assert!(a.damage);
+    }
+
+    #[test]
+    fn size_limits_and_zero_are_rejected() {
+        for size in [
+            "1366",
+            "0x10",
+            "1366x0",
+            "3840x2161",
+            "3841x2160",
+            "axb",
+            "1366x768x1",
+        ] {
+            let e = parse_args_from(&argv(&["--size", size])).unwrap_err();
+            assert!(e.contains("size"), "{size} gave {e}");
+        }
+        assert!(parse_args_from(&argv(&["--size", "3840x2160"])).is_ok());
+    }
+
+    #[test]
+    fn frame_and_fps_ranges_are_enforced() {
+        for bad in [
+            ["--frames", "0"],
+            ["--frames", "601"],
+            ["--fps", "0"],
+            ["--fps", "31"],
+        ] {
+            let e = parse_args_from(&argv(&bad)).unwrap_err();
+            assert_eq!(e, "wlab-capture: frames 1..600, fps 1..30");
+        }
+        assert!(parse_args_from(&argv(&["--frames", "600", "--fps", "30"])).is_ok());
+    }
+
+    #[test]
+    fn display_must_be_a_local_display_number() {
+        for bad in ["99", ":", ":abc", ":1.", ":.0"] {
+            let e = parse_args_from(&argv(&["--display", bad])).unwrap_err();
+            assert_eq!(e, "wlab-capture: display harus :99");
+        }
+        assert!(parse_args_from(&argv(&["--display", ":0"])).is_ok());
+    }
+
+    #[test]
+    fn missing_value_and_unknown_flag_are_named() {
+        assert_eq!(
+            parse_args_from(&argv(&["--size"])).unwrap_err(),
+            "wlab-capture: nilai untuk --size tidak ada"
+        );
+        assert_eq!(
+            parse_args_from(&argv(&["--nope"])).unwrap_err(),
+            "wlab-capture: argumen tidak dikenal: --nope"
+        );
+        assert_eq!(
+            parse_args_from(&argv(&["--frames", "x"])).unwrap_err(),
+            "wlab-capture: --frames harus angka"
+        );
+    }
+
+    #[test]
+    fn first_frame_is_fully_dirty() {
+        let cur = vec![0u8; 4 * 4 * 4];
+        assert_eq!(dirty_rect(None, &cur, 4, 4), Some([0, 0, 4, 4]));
+    }
+
+    #[test]
+    fn identical_frames_have_no_dirty_rect() {
+        let cur = vec![7u8; 4 * 4 * 4];
+        assert_eq!(dirty_rect(Some(&cur.clone()), &cur, 4, 4), None);
+    }
+
+    #[test]
+    fn a_single_changed_pixel_gives_a_one_pixel_box() {
+        let prev = vec![0u8; 8 * 8 * 4];
+        let mut cur = prev.clone();
+        let (x, y) = (3usize, 5usize);
+        cur[(y * 8 + x) * 4] = 255;
+        assert_eq!(dirty_rect(Some(&prev), &cur, 8, 8), Some([3, 5, 1, 1]));
+    }
+
+    #[test]
+    fn two_corner_changes_span_both() {
+        let prev = vec![0u8; 8 * 8 * 4];
+        let mut cur = prev.clone();
+        cur[(8 + 1) * 4] = 1;
+        cur[(6 * 8 + 6) * 4] = 1;
+        assert_eq!(dirty_rect(Some(&prev), &cur, 8, 8), Some([1, 1, 6, 6]));
+    }
+
+    #[test]
+    fn a_size_change_counts_as_fully_dirty() {
+        let prev = vec![0u8; 4 * 4 * 4];
+        let cur = vec![0u8; 4 * 5 * 4];
+        assert_eq!(dirty_rect(Some(&prev), &cur, 4, 4), Some([0, 0, 4, 4]));
     }
 }
