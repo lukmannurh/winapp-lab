@@ -17,6 +17,46 @@ pub struct Config {
     pub wineserver: PathBuf,
 }
 
+/// Bundled Wine pair first, one system install second.
+///
+/// `doctor` already reports a system Wine as present. Before this fallback the
+/// launcher then ran a path under `runtime/wine` that did not exist, so the same
+/// host passed the check and failed the run. `wine` and `wineserver` must come
+/// from the same install: a server from another version can refuse the prefix
+/// or corrupt its state. Keep the bundled paths when no complete pair exists;
+/// the caller reports them as missing.
+fn pick_wine_pair(bundled_wine: PathBuf, bundled_server: PathBuf) -> (PathBuf, PathBuf) {
+    pick_pair_from(&bundled_wine, &bundled_server, &path_dirs())
+}
+
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|v| {
+            std::env::split_paths(&v)
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn pick_pair_from(
+    bundled_wine: &Path,
+    bundled_server: &Path,
+    dirs: &[PathBuf],
+) -> (PathBuf, PathBuf) {
+    if proc::is_executable(bundled_wine) && proc::is_executable(bundled_server) {
+        return (bundled_wine.to_path_buf(), bundled_server.to_path_buf());
+    }
+    for dir in dirs {
+        let wine = dir.join("wine");
+        let server = dir.join("wineserver");
+        if proc::is_executable(&wine) && proc::is_executable(&server) {
+            return (wine, server);
+        }
+    }
+    (bundled_wine.to_path_buf(), bundled_server.to_path_buf())
+}
+
 /// Private runtime directory for sockets and markers. Use the
 /// caller's XDG_RUNTIME_DIR when it exists, belongs to this uid,
 /// and is not a symlink. Otherwise create $TMPDIR/winrun-<uid>
@@ -326,6 +366,7 @@ impl Config {
             })
             .ok_or_else(|| "config key \"resolution\" must be [width, height]".to_string())?;
         let rel = |p: String| root.join(p);
+        let (wine, wineserver) = pick_wine_pair(rel(need("wine")?), rel(need("wineserver")?));
         Ok(Config {
             root: root.to_path_buf(),
             display: need("display")?,
@@ -334,8 +375,8 @@ impl Config {
             proxy_local: need("proxy_local")?,
             resolution: res,
             vulkan_icd: need("vulkan_icd")?,
-            wine: rel(need("wine")?),
-            wineserver: rel(need("wineserver")?),
+            wine,
+            wineserver,
         })
     }
 
@@ -446,9 +487,54 @@ mod tests {
         let cfg = Config::load_from(&root).unwrap();
         assert_eq!(cfg.display, ":99");
         assert_eq!(cfg.resolution, (1024, 600));
-        assert_eq!(cfg.wine, root.join("runtime/wine/bin/wine"));
+        let want = root.join("runtime/wine/bin/wine");
+        assert!(
+            cfg.wine == want || cfg.wine.file_name().is_some_and(|n| n == "wine"),
+            "unexpected wine path: {}",
+            cfg.wine.display()
+        );
+        assert_eq!(cfg.wine.parent(), cfg.wineserver.parent());
         assert_eq!(cfg.proxy_local, "http://127.0.0.1:18080");
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn pick_pair_never_mixes_installs() {
+        let base = std::env::temp_dir().join(format!("cfg-pair-{}", std::process::id()));
+        let (a, b) = (base.join("a"), base.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let make = |dir: &Path, name: &str| {
+            let f = dir.join(name);
+            std::fs::write(&f, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(&f, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+            f
+        };
+        // wine only in a, wineserver only in b: no complete pair, keep bundled.
+        make(&a, "wine");
+        make(&b, "wineserver");
+        let bundled_wine = base.join("bundled/wine");
+        let bundled_server = base.join("bundled/wineserver");
+        assert_eq!(
+            pick_pair_from(&bundled_wine, &bundled_server, &[a.clone(), b.clone()]),
+            (bundled_wine.clone(), bundled_server.clone())
+        );
+        // Complete pair in b wins as a pair.
+        make(&b, "wine");
+        assert_eq!(
+            pick_pair_from(&bundled_wine, &bundled_server, &[a.clone(), b.clone()]),
+            (b.join("wine"), b.join("wineserver"))
+        );
+        // Bundled pair beats PATH.
+        std::fs::create_dir_all(base.join("bundled")).unwrap();
+        make(&base.join("bundled"), "wine");
+        make(&base.join("bundled"), "wineserver");
+        assert_eq!(
+            pick_pair_from(&bundled_wine, &bundled_server, &[b.clone()]),
+            (bundled_wine, bundled_server)
+        );
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]
