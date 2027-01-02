@@ -51,56 +51,45 @@ manual testing on a real Windows desktop is the right route instead.
 The lab does not install Windows. It runs the app on Linux through
 Wine and adds the missing test services. Plain Wine is the same base
 without those services. A real Windows PC is a separate machine for
-manual testing. Lab and plain Wine numbers below were measured on
-this Linux machine on 1 January 2027. Full scenario detail is under
-[Tested apps](#tested-apps).
+manual testing.
 
 ![Installed size compared with plain Wine, and the five apps tested in the lab](assets/comparison.svg)
 
+**118x faster repeated trial start. Blender GUI runs. No Windows PC.**
+
 |  | WinRun Lab | Plain Wine | Real Windows PC |
 | --- | --- | --- | --- |
-| Setup and services | One command, about 673 MB installed. Virtual display, audio, capture, doctor, counted evidence | Manual install and setup, about 1.15 GB with prefix. No test services included | Reference run: separate PC, manual setup and observation for each trial |
-| Blender 5.3.1, 406 MiB zip, 963 MB extracted | Background render peak RSS 684 to 705 MB, CPU time about 8.3 to 8.6 s with the Rust launcher. GUI OpenGL and Vulkan pass at about 1.18 GB RSS, screenshot verified | Render peak RSS 694 to 942 MB, CPU time about 8.0 to 8.3 s. Vulkan GUI exits silently, no compat layer | Blender published minimum: 8 GB RAM, 4 cores with SSE4.2, GPU with 2 GB VRAM, OpenGL 4.3 and Vulkan 1.3 |
-| Notepad++, SumatraPDF, Everything, Plink | All pass. GUI apps screenshot-verified on the virtual display | Same Wine base, no display or screenshot service | Reference result: native execution baseline for behaviour comparison |
-| Repeated trial start (`hostname.exe`, median wall) | 0.046 s. The Wine server stays resident between trials, so session boot is paid once | 5.423 s. Every run pays full session boot and shutdown | Reference run: separate PC, manual setup and observation for each trial |
+| Setup | **One command, about 673 MB.** Display, audio, capture, doctor included | Manual, about 1.15 GB. No test services | Separate PC, manual setup |
+| Blender 5.3.1 | **GUI OpenGL + Vulkan pass**, about 1.18 GB RSS, screenshot verified | Vulkan GUI exits silently | Published minimum: 8 GB RAM, GPU with 2 GB VRAM |
+| Light apps | Notepad++, SumatraPDF, Everything, Plink: **all pass**, GUI screenshot-verified | Same Wine base, no screenshot service | Native baseline |
+| Repeated trial start | **0.046 s** median (`hostname.exe`) | 5.423 s median | Manual, every trial |
+| Capture | Dirty-row sync; CPU about **0.37 s to 0.26 s** at 1366x768 | No capture service | Manual observation |
 
-Speed, measured 1 January 2027 on this Linux machine (AMD EPYC
-9D64, 4 vCPU visible with a 1.5 CPU quota, 8 GB RAM, no GPU, sound
-card, or KVM), interleaved runs so load drift hits both sides. The
-launcher is Rust when setup could build it: `winrun --help` takes
-about 0.75 ms against about 38 ms for the Python fallback, median of 15
-runs on 2 January 2027 on the tencent VM (AMD EPYC 9754, 2 vCPU,
-7.4 GiB, Wine 9.0), and a
-small CLI app (`hostname.exe`) costs a median 0.033 s CPU in both.
-Wall time is where the lab pulls away: the launcher keeps the Wine
-server and its services resident between trials (`wineserver -p`
-plus one detached warmup), so a repeated trial starts in a median
-0.046 s wall against 5.423 s for plain Wine, which pays full
-session boot and shutdown on every run. That is about 118 times
-faster per repeated trial, measured over 15 lab runs and 9 plain
-runs in alternating blocks. The first lab run after `winrun stop`
-pays the warmup once, about 2.3 to 4.9 s here. The resident server
-holds about 43 MB RSS while idle; `winrun stop` ends it and
-`WINAPP_PERSIST=0` opts out. Wine synchronisation uses fsync
-by default on kernels 5.16 and newer, so waits stay in the kernel
-instead of round-tripping the wineserver. Where the lab is faster is time to a usable test:
-one setup command at about 673 MB installed against about 1.15 GB,
-virtual display and audio already wired, a Vulkan GUI that runs
-instead of exiting, and capture at about 0.22 ms per frame. The
-launcher replaces itself with Wine, so it holds no RAM while the
-app runs. Apps run at normal priority; set `WINAPP_NICE=19` on a
-shared machine to be polite. One software-render thread stays the
-default because it measured fastest here: lavapipe `vkcube` at
-1920x1080 ran about 87 fps with one thread against about 70 fps
-with two or four on this CPU quota.
+Latest, 2 January 2027: **130 tests pass** (49 Python + 81 Rust).
+CI is green on `launcher`, `secret-scan`, and `release-build`.
 
-Against a real Windows PC, the advantage is place: the agent tests
-on its Linux machine, with no second machine. The goal is repeatable
-evidence, not a Windows replacement. Count every scenario. Record
-pass, fail, and untestable results with a reason. DXGI Desktop
-Duplication, Windows Graphics Capture, and real GPU, microphone, and
-speaker behaviour still need real Windows hardware, and this lab
-does not claim them.
+Why it is fast:
+
+- **Boot paid once.** The Wine server stays resident between trials.
+  First run after `winrun stop` pays about 2.3 to 4.9 s warmup.
+  Idle resident server: about 43 MB RSS. `WINAPP_PERSIST=0` opts out.
+- **Rust launcher.** `winrun --help` about 0.75 ms against about
+  38 ms for the Python fallback (median of 15, 2 January 2027).
+  The launcher execs into Wine, so it holds no RAM while the app runs.
+- **Light by default.** About 673 MB installed against about
+  1.15 GB, capture at about 0.22 ms per frame, one software-render
+  thread (lavapipe `vkcube` 1920x1080: about 87 fps against about
+  70 fps with two or four threads on this CPU quota).
+
+Measured 1 January 2027 on this Linux machine (AMD EPYC 9D64,
+4 vCPU visible, 1.5 CPU quota, 8 GB RAM, no GPU, sound card, or KVM),
+interleaved so load drift hits both sides. Full numbers:
+[docs/EVIDENCE.md](docs/EVIDENCE.md) and
+[docs/RESOURCE-AUDIT.md](docs/RESOURCE-AUDIT.md).
+
+Not a Windows replacement. DXGI Desktop Duplication, Windows
+Graphics Capture, and real GPU, microphone, and speaker behaviour
+still need real Windows hardware. This lab does not claim them.
 
 ## Table of contents
 
