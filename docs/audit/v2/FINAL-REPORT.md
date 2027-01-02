@@ -312,7 +312,7 @@ P3, tertahan:
 | PR #32 | https://github.com/lukmannurh/winrun-lab/pull/32 | terbuka, pindai rahasia dan build rilis, 3 pemeriksaan success |
 | PR #33 | https://github.com/lukmannurh/winrun-lab/pull/33 | terbuka, cadangan Wine dari PATH, CI success |
 | PR #34 | https://github.com/lukmannurh/winrun-lab/pull/34 | terbuka, dokumen ini dan seluruh berkas batch |
-| PR #36 | https://github.com/lukmannurh/winrun-lab/pull/36 | terbuka, F-25-1, CI queued saat ditulis |
+| PR #36 | https://github.com/lukmannurh/winrun-lab/pull/36 | terbuka, F-25-1, CI success |
 | Issue #23 | https://github.com/lukmannurh/winrun-lab/issues/23 | terbuka |
 | Issue #24 | https://github.com/lukmannurh/winrun-lab/issues/24 | terbuka |
 | Issue #25 | https://github.com/lukmannurh/winrun-lab/issues/25 | terbuka |
