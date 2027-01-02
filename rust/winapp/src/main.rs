@@ -161,7 +161,6 @@ fn run(argv: &[String]) -> i32 {
                     return 2;
                 }
             };
-            let _ = display::ensure_display(&cfg, false);
             capture::capture_mp4(&cfg, std::path::Path::new(out), seconds)
         }
         "vcapture" => capture::vcapture(&cfg, &rest),
@@ -173,6 +172,9 @@ fn run(argv: &[String]) -> i32 {
                 cmd.env(k, v);
             }
             cmd.output().ok();
+            if display::stop_spawned() {
+                println!("display server stopped");
+            }
             println!("wine server stopped");
             0
         }
