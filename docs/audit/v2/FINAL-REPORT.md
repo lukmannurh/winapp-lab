@@ -159,7 +159,7 @@ disentuh.
 | AF-08-3 | `winrun.py:235` | `NameError: subprocess` di jalur display | `import subprocess` lokal, argv | uji `services display` lulus, PR #19 |
 | AF-10-1 | `rust/harness/src/winesetup.rs:46-75` | curl mengikuti pengalihan tanpa pin protokol dan tanpa batas waktu | `curl_args` dengan `--proto`, `--proto-redir`, `--max-time` | 64 uji lulus, argumen dijalankan nyata, PR #22 |
 | AF-12-1 | `capture-rs/src/main.rs` | salinan referensi 4 MB per bingkai | salin hanya baris yang berubah | JSONL identik, hemat 11% sampai 29% CPU |
-| AF-25-1 | `rust/winapp/src/display.rs`, `winrun.py` | peluncur tidak menghentikan `Xvfb` yang ia nyalakan | catatan pemilik (pid, waktu mulai, nama), `Drop` di Rust dan `finally` di Python, `stop` mematikan catatan | `Xvfb` 0 lalu 0 pada empat jalur; 45 Python dan 53 Rust lulus; PR #36 |
+| AF-25-1 | `rust/winapp/src/display.rs`, `winrun.py` | peluncur tidak menghentikan `Xvfb` yang ia nyalakan | catatan pemilik (pid, waktu mulai, nama), `Drop` di Rust dan `finally` di Python, `stop` mematikan catatan | `Xvfb` 0 lalu 0 pada empat jalur; 47 Python dan 53 Rust lulus; PR #36 |
 
 Sebelum dan sesudah, diukur:
 
@@ -183,8 +183,8 @@ Sebelum dan sesudah, diukur:
   S0750, S0901 sampai S0950, S1101 sampai S1150. Total 150 nomor kosong. Tiap
   blok bertepatan dengan batch yang berhenti pada bentuk prosa.
 - Uji otomatis pada pohon `main` hari ini: Rust 63 lulus (50 `winapp`,
-  13 `harness`), Python 40 lulus dalam 0,04 detik. Branch `fix/display-ownership`:
-  45 Python dan 53 `winapp` lulus.
+  13 `harness`), Python 42 lulus dalam 0,74 detik. Branch `fix/display-ownership`:
+  47 Python dan 53 `winapp` lulus.
 - Branch perbaikan menambah uji: `fix/capture-suffix` 40 uji Python,
   `test/capture-rs-args` dan `fix/capture-help-exit` 76 uji Rust,
   `fix/wine-path-fallback` 52 uji `winapp`.
@@ -244,7 +244,7 @@ salah.
 | Kriteria | Saat ini (hibrida) | Full Rust | C++20/23 |
 | --- | --- | --- | --- |
 | Sumber kebenaran perintah | dua | satu | satu |
-| Uji | 103 di `main`: 40 Python dan 63 Rust; 111 di branch PR #36: 45 Python dan 66 Rust | 103 tanpa tulis ulang | 0 tanpa tulis ulang |
+| Uji | 105 di `main`: 42 Python dan 63 Rust; 113 di branch PR #36: 47 Python dan 66 Rust | 103 tanpa tulis ulang | 0 tanpa tulis ulang |
 | Waktu mulai | 0,662 ms atau 35,465 ms | 0,594 ms | 0,438 ms |
 | Ukuran biner kosong | - | 332.416 B | 14.336 B |
 | Loop salin 600 bingkai | 0,121 ms per bingkai | 0,121 ms | 0,109 ms |
