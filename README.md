@@ -68,6 +68,19 @@ manual testing.
 Latest, 2 January 2027: **131 tests pass** (49 Python + 82 Rust).
 CI is green on `launcher`, `secret-scan`, and `release-build`.
 
+**Counted Windows scenarios, 2 January 2027: 2,500 of 2,500 pass.**
+One real `cmd.exe` batch, each scenario checked and counted:
+arithmetic 600, division and modulo 200, bitwise 200, strings 400,
+comparisons 300, loops 100, files 300, environment 100, hostname
+and exit codes 100. Notepad GUI also ran on the virtual display,
+screenshot verified. Warm-cache recheck the same day: resident trial
+start 0.065 s against 0.717 s cold plain Wine for `hostname.exe`
+(11.1x), and 0.215 s against 0.837 s for `cmd.exe /c echo` (3.9x).
+The 118x figure above is the 1 January cold measurement; the warm
+cache makes cold Wine faster, so the ratio is smaller. Same cause:
+session boot is paid once. One honest limit found: Wine `fc /b`
+is broken (exit 2); text-mode `fc` works.
+
 Why it is fast:
 
 - **Boot paid once.** The Wine server stays resident between trials.
