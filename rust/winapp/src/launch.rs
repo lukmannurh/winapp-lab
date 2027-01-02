@@ -3,6 +3,7 @@
 use crate::audio;
 use crate::cfg::Config;
 use crate::display;
+use crate::pe;
 use crate::proc;
 use crate::proxy;
 use std::os::unix::process::CommandExt;
@@ -208,13 +209,78 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
     let has_any = |set: &[&str]| args.iter().any(|a| set.contains(&a.as_str()));
     let cli_only = has_any(&["--version", "--help", "-h"]);
 
+    // PE inspection before launch (2 Jan 2027): route installers and
+    // batch files, reject a foreign CPU with a clear message, warn
+    // about runtime DLLs Wine does not ship, and let a console app
+    // skip the virtual display on its own. A Wine builtin name has
+    // no file to inspect and keeps the old behaviour.
+    let info = pe::inspect(exe);
+    if let Some(info) = &info {
+        if !pe::host_can_run(info.arch) {
+            eprintln!(
+                "winrun: {} is a {} Windows binary; this {} host cannot run it through Wine (no CPU emulation is shipped)",
+                exe.display(),
+                info.arch,
+                std::env::consts::ARCH
+            );
+            return 2;
+        }
+        if info.dll {
+            eprintln!(
+                "winrun: {} is a DLL, not an app; run its host program instead",
+                exe.display()
+            );
+            return 2;
+        }
+        let app_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+        let search = vec![
+            cfg.prefix.join("drive_c/windows/system32"),
+            cfg.prefix.join("drive_c/windows/syswow64"),
+            cfg.root.join("runtime/wine/lib/wine/x86_64-windows"),
+            cfg.root.join("runtime/wine/lib/wine/i386-windows"),
+        ];
+        let missing = pe::missing_imports(info, app_dir, &search);
+        if !missing.is_empty() {
+            eprintln!(
+                "winrun: warning: imported DLLs not found beside the app or in the prefix: {}",
+                missing.join(", ")
+            );
+            eprintln!(
+                "winrun: install the runtime into the prefix or copy the DLLs beside the app; continuing"
+            );
+        }
+        if info.arch == "x86" {
+            let syswow64 = cfg.prefix.join("drive_c/windows/syswow64");
+            let populated = std::fs::read_dir(&syswow64)
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false);
+            if !populated {
+                eprintln!(
+                    "winrun: warning: 32-bit app and the prefix syswow64 is empty; this Wine build may refuse it (measured 2 Jan 2027)"
+                );
+            }
+        }
+        if info.dotnet {
+            eprintln!(
+                "winrun: note: .NET app; Wine Mono or a .NET runtime in the prefix is required"
+            );
+        }
+    }
+    let console_app = info
+        .as_ref()
+        .map(|i| i.subsystem == "console")
+        .unwrap_or(false);
+
     // Background work that needs no window can skip the virtual display
     // and save its memory. Opt in per run:
     //   winrun run App.exe --no-display -b ...
+    // A console-subsystem app needs no window either, unless the
+    // caller asked for a display explicitly with --dual or --audio.
     let no_display = has_any(&["--no-display"])
         || std::env::var("WINAPP_NO_DISPLAY")
             .map(|v| v == "1")
-            .unwrap_or(false);
+            .unwrap_or(false)
+        || (console_app && !has_any(&["--dual", "--audio"]));
     let need_audio = args.iter().any(|a| {
         a.starts_with("--record") || a.starts_with("--self-check") || a.starts_with("--encode")
     }) || has_any(&["--audio"]);
@@ -318,10 +384,20 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
         }
     }
 
+    // Route by file kind: an .msi goes to msiexec, a .bat/.cmd to
+    // cmd, a shortcut to wine start. Everything else runs direct.
+    let exe_text = exe.to_string_lossy().to_string();
+    let mut wine_args: Vec<String> = match pe::route(exe) {
+        pe::Route::Msi => vec!["msiexec".into(), "/i".into(), exe_text],
+        pe::Route::Batch => vec!["cmd".into(), "/c".into(), exe_text],
+        pe::Route::Start => vec!["start".into(), exe_text],
+        pe::Route::Direct => vec![exe_text],
+    };
+    wine_args.extend(forwarded.iter().cloned());
+
     let wine = cfg.wine.to_string_lossy().to_string();
     let mut cmd = Command::new(&wine);
-    cmd.arg(exe);
-    cmd.args(&forwarded);
+    cmd.args(&wine_args);
     for (k, v) in &env {
         cmd.env(k, v);
     }
@@ -335,12 +411,7 @@ pub fn run_app(cfg: &Config, exe: &Path, args: &[String]) -> i32 {
     let nice = std::env::var("WINAPP_NICE").unwrap_or_default();
     if nice.parse::<i32>().is_ok() {
         let mut wrapped = Command::new("nice");
-        wrapped
-            .arg("-n")
-            .arg(&nice)
-            .arg(&wine)
-            .arg(exe)
-            .args(&forwarded);
+        wrapped.arg("-n").arg(&nice).arg(&wine).args(&wine_args);
         for (k, v) in &env {
             wrapped.env(k, v);
         }

@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" alt="WinRun Lab logo" width="96" height="96">
   <h1>WinRun Lab</h1>
   <p><strong>Test Windows desktop apps on a Linux agent, VPS, or server. No Windows, no display, no GPU.</strong></p>
-  <p>An upgraded version of plain Wine, built for testing Windows apps on Linux.</p>
+  <p>Wine plus the missing test services: virtual display, virtual audio, software Vulkan, frame capture, and counted evidence an agent can parse.</p>
   <p>
     <a href="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml"><img src="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="https://github.com/lukmannurh/winrun-lab/stargazers"><img src="https://img.shields.io/github/stars/lukmannurh/winrun-lab?style=flat-square" alt="GitHub stars"></a>
@@ -40,16 +40,18 @@ a star helps other agent builders find it.
 This lab is for an agent on a Linux machine with no Windows, no
 display, no sound card, and no GPU. That machine cannot start a
 Windows app, click its GUI, hear it, record it, or prove what it did.
-WinRun Lab is plain Wine, upgraded for testing, so the agent can
-run the app and collect evidence on the machine it already has. That is the whole point: test a desktop app on an agent
+WinRun Lab supplies those missing test services around Wine, so
+the agent can run the app and collect evidence on the machine it
+already has. That is the whole point: test a desktop app on an agent
 machine, a VPS, or a Linux server. If a test needs real hardware,
 manual testing on a real Windows desktop is the right route instead.
 
 ![How WinRun Lab fits together](assets/architecture.svg)
 
-The lab does not install Windows. It is an upgraded version of
-plain Wine: same Wine base, with the test tools built in. A real
-Windows PC is a separate machine for manual testing.
+The lab does not install Windows. It runs the app on Linux through
+Wine and adds the missing test services. Plain Wine is the same base
+without those services. A real Windows PC is a separate machine for
+manual testing.
 
 ![Installed size compared with plain Wine, and the five apps tested in the lab](assets/comparison.svg)
 
@@ -63,7 +65,7 @@ Windows PC is a separate machine for manual testing.
 | Repeated trial start | **0.046 s** median (`hostname.exe`) | 5.423 s median | Manual, every trial |
 | Capture | Alpha-masked compare, no per-frame fill; CPU about **45% lower** at 1366x768 | No capture service | Manual observation |
 
-Latest, 2 January 2027: **131 tests pass** (49 Python + 82 Rust).
+Latest, 2 January 2027: **140 tests pass** (52 Python + 88 Rust).
 CI is green on `launcher`, `secret-scan`, and `release-build`.
 
 **Counted Windows scenarios, 2 January 2027: 2,500 of 2,500 pass.**
@@ -126,6 +128,7 @@ still need real Windows hardware. This lab does not claim them.
 ## Features
 
 - **One entry point:** `winrun` checks the host, starts services, runs an app, records the virtual display, and stops Wine.
+- **Any Windows file kind:** before launch the PE header is read. `.exe` runs direct, `.msi` goes to `msiexec /i`, `.bat`/`.cmd` to `cmd /c`, shortcuts to `wine start`, and a bare name (`notepad.exe`) resolves as a Wine builtin. A console-subsystem app skips the virtual display on its own; a GUI app gets one. Imported DLLs missing beside the app and in the prefix are named before launch, with the runtime they belong to (Visual C++, DirectX, .NET). A foreign-CPU binary (ARM64 on x86_64) and a DLL passed as an app are rejected with a clear message, not a cryptic Wine failure. `winrun probe <file> [--json]` prints architecture, GUI or console, .NET, imports, and route without running anything.
 - **Virtual display:** Xvfb for one display, Xorg dummy outputs for two monitors.
 - **Virtual audio:** PipeWire provides `war_speaker` and `war_mic`. Audio played to the speaker can be recorded from the microphone.
 - **Software graphics:** Mesa lavapipe provides a CPU Vulkan device. WineD3D can use llvmpipe for Direct3D rendering. A small Vulkan compat layer (`services/vk_compat.c`, built by setup when a C compiler is present) hides `VK_KHR_maintenance4`, whose entry point crashes in Wine; that is what lets the Blender GUI run its default Vulkan backend here.
@@ -363,6 +366,19 @@ Apps came from their official release pages. The 32-bit 7-Zip standalone
 `7zr.exe` did not start in the 64-bit prefix, so 32-bit apps need a 32-bit
 prefix or a 64-bit build. A pass proves the app runs in Wine on the virtual
 display. It does not prove real Windows or physical hardware.
+
+Compatibility matrix, 2 January 2027, through the new PE-aware launcher:
+13 of 14 real cases pass. Console apps (cmd, hostname, whoami, ipconfig,
+tasklist, findstr, reg, xcopy, attrib, certutil) run with no display
+started. A `.bat` file routes through `cmd /c`. A bad `.msi` reaches
+`msiexec` and fails there with its own code. Real third-party binaries
+run: FFmpeg 9.1 `-version` and Luke Capture rc.15 `--version`. A GUI app
+(winemine) draws on the virtual display, vcapture-verified. An ARM64
+binary is rejected before launch with the reason. The one failure is
+32-bit: this Wine build leaves `syswow64` empty and refuses a 32-bit
+binary, so the launcher now warns before trying. Kernel drivers,
+anti-cheat, and real GPU, DXGI, WGC, microphone, and speaker behaviour
+stay outside Wine; no launcher change can add them.
 
 ## Architecture
 

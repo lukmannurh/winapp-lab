@@ -614,3 +614,55 @@ class LockTableTest(unittest.TestCase):
         self.assertTrue(rust.issubset(set(self.m.GUARDED)))
         self.assertNotIn('setup', rust, 'setup owns the session, never joins')
 
+
+class PeInspectTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def _synthetic(self, machine, subsystem, name=b'KERNEL32.dll'):
+        import struct
+        b = bytearray(0x400)
+        b[0:2] = b'MZ'
+        struct.pack_into('<I', b, 0x3c, 0x80)
+        b[0x80:0x84] = b'PE\0\0'
+        coff = 0x84
+        plus = machine in (0x8664, 0xaa64)
+        opt_size = 240 if plus else 224
+        struct.pack_into('<HH', b, coff, machine, 1)
+        struct.pack_into('<H', b, coff + 16, opt_size)
+        opt = coff + 20
+        struct.pack_into('<H', b, opt, 0x20b if plus else 0x10b)
+        struct.pack_into('<H', b, opt + 68, subsystem)
+        dirs = opt + (112 if plus else 96)
+        struct.pack_into('<II', b, dirs + 8, 0x1000, 40)
+        table = opt + opt_size
+        struct.pack_into('<II', b, table + 8, 0x200, 0x1000)
+        struct.pack_into('<I', b, table + 20, 0x200)
+        struct.pack_into('<I', b, 0x20c, 0x1030)
+        b[0x230:0x230 + len(name)] = name
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix='.exe')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(bytes(b))
+        self.addCleanup(os.unlink, path)
+        return path
+
+    def test_gui_x64_imports(self):
+        info = self.m.pe_inspect(self._synthetic(0x8664, 2))
+        self.assertEqual(info['arch'], 'x86_64')
+        self.assertEqual(info['subsystem'], 'gui')
+        self.assertEqual(info['imports'], ['kernel32.dll'])
+
+    def test_console_x86_and_arm64(self):
+        info = self.m.pe_inspect(self._synthetic(0x014c, 3, b'msvcrt.dll'))
+        self.assertEqual((info['arch'], info['subsystem']), ('x86', 'console'))
+        info = self.m.pe_inspect(self._synthetic(0xaa64, 2))
+        self.assertEqual(info['arch'], 'arm64')
+
+    def test_non_pe_and_routes(self):
+        self.assertIsNone(self.m.pe_inspect('/nonexistent/App.exe'))
+        self.assertEqual(self.m.pe_route('setup.msi'), 'msiexec')
+        self.assertEqual(self.m.pe_route('go.BAT'), 'cmd')
+        self.assertEqual(self.m.pe_route('App.lnk'), 'start')
+        self.assertEqual(self.m.pe_route('App.exe'), 'direct')

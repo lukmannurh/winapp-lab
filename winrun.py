@@ -568,16 +568,172 @@ def server_running(prefix=None):
             return True
     return False
 
+# PE inspection, mirroring rust/winapp/src/pe.rs: architecture,
+# subsystem, .NET, imported DLLs. Lets the launcher route installers
+# and batch files, skip the display for console apps, warn about
+# missing runtime DLLs, and reject a foreign CPU clearly.
+_PE_ARCH = {0x8664: 'x86_64', 0x014c: 'x86', 0xaa64: 'arm64',
+            0x01c0: 'arm', 0x01c4: 'arm', 0x0200: 'ia64'}
+
+def pe_inspect(path):
+    try:
+        with open(path, 'rb') as f:
+            data = f.read(0x100000)
+            if len(data) < 0x40 or data[:2] != b'MZ':
+                return None
+            import struct
+            pe = struct.unpack_from('<I', data, 0x3c)[0]
+            if data[pe:pe + 4] != b'PE\0\0':
+                return None
+            coff = pe + 4
+            machine, sections = struct.unpack_from('<HH', data, coff)
+            opt_size, chars = struct.unpack_from('<HH', data, coff + 16)
+            opt = coff + 20
+            magic = struct.unpack_from('<H', data, opt)[0]
+            if magic not in (0x20b, 0x10b):
+                return None
+            subsystem = {2: 'gui', 3: 'console'}.get(
+                struct.unpack_from('<H', data, opt + 68)[0], 'other')
+            dirs = opt + (112 if magic == 0x20b else 96)
+            def directory(index):
+                return struct.unpack_from('<II', data, dirs + index * 8)
+            dotnet = directory(14)[0] != 0
+            table = opt + opt_size
+            spans = []
+            for i in range(min(sections, 96)):
+                at = table + i * 40
+                vsize, vaddr = struct.unpack_from('<II', data, at + 8)
+                raw = struct.unpack_from('<I', data, at + 20)[0]
+                spans.append((vaddr, max(vsize, 1), raw))
+            def to_offset(rva):
+                for vaddr, vsize, raw in spans:
+                    if vaddr <= rva < vaddr + vsize:
+                        return raw + (rva - vaddr)
+                return rva if rva < table + sections * 40 else None
+            imports = []
+            rva = directory(1)[0]
+            if rva:
+                at = to_offset(rva)
+                for _ in range(512):
+                    if at is None:
+                        break
+                    f.seek(at + 12)
+                    name_rva = struct.unpack('<I', f.read(4))[0]
+                    if not name_rva:
+                        break
+                    off = to_offset(name_rva)
+                    if off is not None:
+                        f.seek(off)
+                        name = f.read(256).split(b'\0')[0]
+                        if name:
+                            imports.append(name.decode('ascii', 'replace').lower())
+                    at += 20
+            return {'arch': _PE_ARCH.get(machine, 'unknown'),
+                    'subsystem': subsystem, 'dotnet': dotnet,
+                    'dll': bool(chars & 0x2000),
+                    'imports': sorted(set(imports))}
+    except (OSError, Exception):
+        return None
+
+def host_can_run(arch):
+    import platform
+    host = platform.machine()
+    if host in ('x86_64', 'AMD64'):
+        return arch in ('x86_64', 'x86')
+    if host in ('aarch64', 'arm64'):
+        return arch == 'arm64'
+    return arch == host
+
+def pe_route(path):
+    ext = os.path.splitext(path)[1].lower()
+    return {'.msi': 'msiexec', '.bat': 'cmd', '.cmd': 'cmd',
+            '.lnk': 'start', '.url': 'start'}.get(ext, 'direct')
+
+def _dll_hint(dll):
+    stem = dll[:-4] if dll.endswith('.dll') else dll
+    if stem.startswith(('msvcp', 'vcruntime', 'msvcr')):
+        return 'Microsoft Visual C++ runtime'
+    if stem.startswith(('d3dx', 'xaudio', 'xinput')):
+        return 'DirectX runtime'
+    if stem == 'ucrtbase' or stem.startswith('api-ms-win-crt'):
+        return 'Universal C runtime'
+    if stem.startswith(('mscoree', 'mscorlib')):
+        return '.NET runtime'
+    return None
+
+def missing_imports(info, app_dir):
+    search = [app_dir,
+              os.path.join(PREFIX, 'drive_c/windows/system32'),
+              os.path.join(PREFIX, 'drive_c/windows/syswow64'),
+              os.path.join(ROOT, 'runtime/wine/lib/wine/x86_64-windows'),
+              os.path.join(ROOT, 'runtime/wine/lib/wine/i386-windows')]
+    found = set()
+    for d in search:
+        try:
+            found.update(n.lower() for n in os.listdir(d))
+        except OSError:
+            pass
+    out = []
+    for dll in info['imports']:
+        if dll.startswith(('api-ms-', 'ext-ms-')) or dll in found:
+            continue
+        hint = _dll_hint(dll)
+        out.append(f'{dll} ({hint})' if hint else dll)
+    return out
+
+def probe_file(path, as_json=False):
+    route = pe_route(path)
+    info = pe_inspect(path)
+    if info is None:
+        if as_json:
+            import json
+            print(json.dumps({'file': path, 'pe': False, 'route': route}))
+        else:
+            print(f'file: {path}\npe: false (not a Windows PE binary)\nroute: {route}')
+        return 0 if route != 'direct' else 2
+    runnable = host_can_run(info['arch']) and not info['dll']
+    if as_json:
+        import json
+        print(json.dumps({'file': path, 'route': route,
+                          'runnable': runnable, **info}))
+    else:
+        print(f"file: {path}\narch: {info['arch']}\nsubsystem: {info['subsystem']}\n"
+              f"dotnet: {str(info['dotnet']).lower()}\nroute: {route}\n"
+              f"runnable: {str(runnable).lower()}\nimports: {', '.join(info['imports'])}")
+    return 0 if runnable else 2
+
 def run_app(exe, args, is_app=False):
     if is_app and not (validate_delay(args) and validate_toast(args)):
         return 2
     cli_only = any(a in args for a in ('--version','--help','-h'))
+    info = pe_inspect(exe)
+    if info is not None:
+        if not host_can_run(info['arch']):
+            print(f"winrun: {exe} is a {info['arch']} Windows binary; this host "
+                  'cannot run it through Wine (no CPU emulation is shipped)',
+                  file=sys.stderr)
+            return 2
+        if info['dll']:
+            print(f'winrun: {exe} is a DLL, not an app; run its host program instead',
+                  file=sys.stderr)
+            return 2
+        missing = missing_imports(info, os.path.dirname(exe) or '.')
+        if missing:
+            print('winrun: warning: imported DLLs not found beside the app or '
+                  f"in the prefix: {', '.join(missing)}", file=sys.stderr)
+            print('winrun: install the runtime into the prefix or copy the DLLs '
+                  'beside the app; continuing', file=sys.stderr)
+        if info['dotnet']:
+            print('winrun: note: .NET app; Wine Mono or a .NET runtime in the '
+                  'prefix is required', file=sys.stderr)
     # Background work that needs no window can skip the virtual display
     # entirely and save its RAM (Xvfb measured about 59 MB RSS here).
     # Opt in per run: winrun run App.exe --no-display -b ...
     # Proven 1 Jan 2027: Blender 5.3.1 Cycles background render passes
     # with no display at all.
-    no_display = '--no-display' in args or os.environ.get('WINAPP_NO_DISPLAY') == '1'
+    no_display = '--no-display' in args or os.environ.get('WINAPP_NO_DISPLAY') == '1' \
+        or (info is not None and info['subsystem'] == 'console'
+            and '--dual' not in args and '--audio' not in args)
     need_audio = any(a.startswith(('--record','--self-check','--encode')) or a=='--audio' for a in args)
     if not cli_only and not no_display:
         ensure_display(dual='--dual' in args)
@@ -647,8 +803,12 @@ def run_app(exe, args, is_app=False):
             pass
     # Replace this process with Wine. The launcher leaves RAM and the
     # exit code is Wine's own.
+    route = pe_route(exe)
+    wine_args = {'msiexec': ['msiexec', '/i', exe],
+                 'cmd': ['cmd', '/c', exe],
+                 'start': ['start', exe]}.get(route, [exe])
     try:
-        os.execvpe(WINE, [WINE, exe] + args, env)
+        os.execvpe(WINE, [WINE] + wine_args + args, env)
     except FileNotFoundError:
         print('winrun: Wine is not installed. Run: winrun setup', file=sys.stderr)
         return 1
@@ -839,10 +999,13 @@ def _main(argv):
         return subprocess.run([sys.executable,
                                os.path.join(ROOT, 'setup.py')] + rest).returncode
     if cmd in ('doctor', 'probe'):
-        if rest not in ([], ['--json']):
+        files = [a for a in rest if a != '--json']
+        if cmd == 'probe' and len(files) == 1:
+            return probe_file(files[0], '--json' in rest)
+        if files:
             print(f'winrun {cmd} [--json]', file=sys.stderr)
             return 2
-        return doctor(rest == ['--json']) if cmd == 'doctor' else probe(rest == ['--json'])
+        return doctor('--json' in rest) if cmd == 'doctor' else probe('--json' in rest)
     if cmd == 'run':
         # Lab flags may come before or after the exe:
         # winrun run --no-display App.exe -b ... works like
@@ -853,7 +1016,10 @@ def _main(argv):
         if not rest:
             print('winrun run [--no-display] <exe> [args]', file=sys.stderr)
             return 2
-        return run_app(os.path.abspath(rest[0]), lab_flags + rest[1:], is_app=True)
+        # A bare name is a Wine builtin (notepad.exe, cmd.exe).
+        exe = rest[0] if '/' not in rest[0] and not os.path.exists(rest[0]) \
+            else os.path.abspath(rest[0])
+        return run_app(exe, lab_flags + rest[1:], is_app=True)
     if cmd == 'services':
         if rest and rest[0] == 'audio':
             ensure_audio(); print('virtual audio ready: war_speaker and war_mic'); return 0

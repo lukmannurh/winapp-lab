@@ -10,6 +10,7 @@ pub mod display;
 pub mod doctor;
 pub mod json;
 pub mod launch;
+pub mod pe;
 pub mod proc;
 pub mod proxy;
 pub mod setup;
