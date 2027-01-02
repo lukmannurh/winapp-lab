@@ -182,20 +182,106 @@ class CaptureSizeTest(unittest.TestCase):
 
     def test_vcapture_uses_live_size(self):
         seen = {}
+
+        def fake_exec(path, argv, env):
+            seen['argv'] = argv
+            raise SystemExit(0)
+
         self.m.CFG['resolution'] = [1366, 768]
         with mock.patch.object(self.m, 'ensure_display', lambda *a, **k: None), \
                 mock.patch.object(self.m, 'display_size', lambda: (1024, 600)), \
                 mock.patch.object(self.m.os, 'access', lambda p, m: True), \
-                mock.patch.object(self.m.os, 'execve',
-                                  lambda p, a, e: seen.update(argv=a)):
-            self.m.main(['vcapture', '--frames', '1'])
+                mock.patch.object(self.m.os, 'execve', fake_exec):
+            with self.assertRaises(SystemExit):
+                self.m.main(['vcapture', '--frames', '1'])
         self.assertIn('--size', seen['argv'])
         self.assertEqual(seen['argv'][seen['argv'].index('--size') + 1],
                          '1024x600')
 
+    def test_vcapture_with_started_display_does_not_exec(self):
+        """A helper that execs cannot stop the server this call started."""
+        calls = {}
 
-if __name__ == '__main__':
-    unittest.main()
+        class Done:
+            returncode = 0
+
+        def fake_run(argv, env=None, **kw):
+            calls['argv'] = argv
+            return Done()
+
+        self.m.CFG['resolution'] = [1366, 768]
+        started = mock.Mock(name='popen')
+        with mock.patch.object(self.m, 'ensure_display', lambda *a, **k: started), \
+                mock.patch.object(self.m, 'stop_display', lambda: calls.setdefault('stopped', True)), \
+                mock.patch.object(self.m, 'display_size', lambda: (1024, 600)), \
+                mock.patch.object(self.m.os, 'access', lambda p, m: True), \
+                mock.patch.object(self.m.os, 'execve',
+                                  lambda *a: self.fail('execve must not run here')), \
+                mock.patch('subprocess.run', fake_run):
+            self.assertEqual(self.m.main(['vcapture', '--frames', '1']), 0)
+        self.assertTrue(calls.get('stopped'), 'started server must be stopped')
+        self.assertIn('--size', calls['argv'])
+
+
+class DisplayRecordTest(unittest.TestCase):
+    """Hentikan hanya server yang dicatat proses ini."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def setUp(self):
+        import os, tempfile, subprocess
+        self.tmp = tempfile.mkdtemp(prefix='winrun-rec-')
+        self.m.XDG = self.tmp
+        # A symlink keeps the process name "Xvfb" without a real server,
+        # so the kill path runs in a unit test.
+        self.link = os.path.join(self.tmp, 'Xvfb')
+        os.symlink('/bin/sleep', self.link)
+        self.child = subprocess.Popen([self.link, '30'])
+
+    def tearDown(self):
+        import shutil
+        self.child.kill()
+        self.child.wait()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def record(self, name):
+        self.m.note_display(self.child, name)
+        return self.m._display_record_path()
+
+    def test_record_has_pid_ticks_name_and_600(self):
+        import os, stat as st
+        path = self.record('Xvfb')
+        text = open(path).read().split()
+        self.assertEqual(int(text[0]), self.child.pid)
+        self.assertEqual(text[2], 'Xvfb')
+        self.assertEqual(st.S_IMODE(os.stat(path).st_mode), 0o600)
+
+    def test_foreign_process_survives(self):
+        import subprocess
+        other = subprocess.Popen(['/bin/sleep', '30'])
+        try:
+            self.m.note_display(other, 'Xvfb')
+            self.assertFalse(self.m.stop_display(), 'name mismatch must not kill')
+            self.assertIsNone(other.poll(), 'sleep must still run')
+        finally:
+            other.kill()
+            other.wait()
+
+    def test_recorded_server_stops(self):
+        import os
+        path = self.record('Xvfb')
+        self.assertTrue(self.m.stop_display())
+        self.assertIsNotNone(self.child.wait(timeout=5))
+        self.assertFalse(os.path.exists(path), 'record must be consumed')
+
+    def test_stale_record_is_dropped(self):
+        import os
+        path = self.m._display_record_path()
+        open(path, 'w').write('999999 12345 Xvfb\n')
+        self.assertFalse(self.m.stop_display())
+        self.assertFalse(os.path.exists(path))
 
 
 class JsonOutputTest(unittest.TestCase):

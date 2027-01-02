@@ -17,7 +17,7 @@ Commands:
 
 Wine is not Windows. Results prove Wine and substitute services only.
 """
-import os, re, stat, sys, time
+import os, re, signal, stat, sys, time
 # json, shutil, and subprocess are imported only where needed:
 # importing json alone costs about 20 ms and the full set took the
 # launcher to about 77 ms (measured 1 Jan 2027). The shebang -S
@@ -214,6 +214,100 @@ def display_size():
     return int(w), int(h)
 
 
+def _start_ticks(pid):
+    """Field 22 of /proc/<pid>/stat is the process start time.
+
+    A PID alone is not ownership of a display server: PIDs are reused.
+    """
+    try:
+        with open('/proc/%d/stat' % pid, 'rb') as f:
+            data = f.read()
+    except OSError:
+        return None
+    try:
+        rest = data.rsplit(b')', 1)[1].split()
+    except IndexError:
+        return None
+    # Field 3 (state) is the first token after the command name, so
+    # field 22 (starttime) is token index 19.
+    return rest[19].decode() if len(rest) > 19 else None
+
+def _display_record_path():
+    return os.path.join(XDG, 'display.pid') if XDG else None
+
+def note_display(proc, name):
+    """Record the server this process started, for stop_display."""
+    path = _display_record_path()
+    pid = getattr(proc, 'pid', None)
+    if not path or not pid:
+        return
+    ticks = _start_ticks(pid) or '0'
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w') as f:
+            f.write('%d %s %s\n' % (pid, ticks, name))
+    except OSError:
+        pass
+
+def stop_display():
+    """Stop the recorded display server. True when this call stopped it.
+
+    The record must match both the process name and the start time.
+    A stale record, a reused PID, or a foreign process is left alone.
+    """
+    path = _display_record_path()
+    if not path:
+        return False
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError:
+        return False
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+    parts = text.split()
+    if len(parts) < 3 or parts[2] not in ('Xvfb', 'Xorg'):
+        return False
+    try:
+        pid = int(parts[0])
+    except ValueError:
+        return False
+    if _start_ticks(pid) != parts[1]:
+        return False
+    if _proc_name(pid) != parts[2]:
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    if wait_for(lambda: _proc_name(pid) is None, timeout=2.0):
+        return True
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    wait_for(lambda: _proc_name(pid) is None, timeout=2.0)
+    return True
+
+def _proc_name(pid):
+    """Process name, or None when the process is gone or a zombie."""
+    try:
+        with open('/proc/%d/stat' % pid, 'rb') as f:
+            data = f.read()
+        with open('/proc/%d/comm' % pid) as f:
+            name = f.read().strip()
+    except OSError:
+        return None
+    try:
+        state = data.rsplit(b')', 1)[1].split()[0]
+    except IndexError:
+        return None
+    if state in (b'Z', b'X'):
+        return None
+    return name
+
 def ensure_display(dual=False):
     import subprocess
     env = base_env()
@@ -242,12 +336,14 @@ def ensure_display(dual=False):
                                stderr=subprocess.DEVNULL, timeout=10)
             except (OSError, subprocess.SubprocessError):
                 break
+        note_display(p, 'Xorg')
         return p
     res = os.environ.get('WINAPP_RESOLUTION','')
     w, h = (res.split('x') if 'x' in res else CFG['resolution'])
     p = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'],
                          env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     wait_for(display_up)
+    note_display(p, 'Xvfb')
     return p
 
 def ensure_audio():
@@ -730,20 +826,24 @@ def _main(argv):
             print('winrun capture: output must end in %s, not %r'
                   % (', '.join(sorted(VIDEO_SUFFIXES)), suffix or rest[0]), file=sys.stderr)
             return 2
-        ensure_display()
-        env = base_env()
-        w, h = display_size()
-        # Linux-side fallback capture. Low frame rate and one encoder
-        # thread keep RAM and CPU small on 1 GB machines. This records
-        # the Xvfb framebuffer; it is not DXGI or WGC proof.
-        return subprocess.run(
-            ['nice', '-n', '19', 'ffmpeg', '-hide_banner', '-loglevel', 'error',
-             '-f', 'x11grab', '-framerate', '10', '-video_size', f'{w}x{h}',
-             '-i', DISPLAY, '-t', seconds, '-c:v', 'libx264',
-             '-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p',
-             '-y', os.path.abspath(rest[0])], env=env).returncode
+        started = ensure_display()
+        try:
+            env = base_env()
+            w, h = display_size()
+            # Linux-side fallback capture. Low frame rate and one encoder
+            # thread keep RAM and CPU small on 1 GB machines. This records
+            # the Xvfb framebuffer; it is not DXGI or WGC proof.
+            return subprocess.run(
+                ['nice', '-n', '19', 'ffmpeg', '-hide_banner', '-loglevel', 'error',
+                 '-f', 'x11grab', '-framerate', '10', '-video_size', f'{w}x{h}',
+                 '-i', DISPLAY, '-t', seconds, '-c:v', 'libx264',
+                 '-preset', 'ultrafast', '-threads', '1', '-pix_fmt', 'yuv420p',
+                 '-y', os.path.abspath(rest[0])], env=env).returncode
+        finally:
+            if started:
+                stop_display()
     if cmd == 'vcapture':
-        ensure_display()
+        started = ensure_display()
         wpx, hpx = display_size()
         # Cheapest capture path first: Rust MIT-SHM helper, then the C
         # ffmpeg-pipe helper, then Python. The chosen helper replaces
@@ -761,13 +861,24 @@ def _main(argv):
                     return rc
                 print('wlab-capture: native path unusable here, using ffmpeg path',
                       file=sys.stderr)
-            else:
+            elif not started:
+                # The display was already up, so no cleanup is owed and
+                # exec keeps the 12 MB launcher out of RAM.
                 os.execve(rust, [rust] + args, base_env())
         cmd = [native] if os.access(native, os.X_OK) else [
             sys.executable, os.path.join(ROOT, 'services', 'vcapture.py')]
-        os.execve(cmd[0], cmd + args, base_env())
+        if not started:
+            os.execve(cmd[0], cmd + args, base_env())
+        # This process started the display, so it must stop it. A helper
+        # that execs would leave the server behind.
+        try:
+            return subprocess.run(cmd + args, env=base_env()).returncode
+        finally:
+            stop_display()
     if cmd == 'stop':
         subprocess.run([WINESERVER, '-k'], env=base_env(), capture_output=True)
+        if stop_display():
+            print('display server stopped')
         print('wine server stopped'); return 0
     print('unknown command:', cmd, file=sys.stderr)
     print(__doc__, file=sys.stderr)
