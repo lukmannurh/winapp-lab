@@ -314,12 +314,39 @@ class InstanceLockTest(unittest.TestCase):
 
     def test_second_instance_is_refused(self):
         held = self.m.lock_instance('run')
-        self.assertEqual(held, self.lock)
+        self.assertEqual(held[0], self.lock)
         with self.assertRaises(SystemExit) as ctx:
-            self.m.lock_instance('capture')
+            self.m.lock_instance('run')
         self.assertIn('another instance is running', str(ctx.exception))
         self.m.release_instance(held)
         self.assertFalse(os.path.exists(self.lock))
+
+    def test_capture_joins_a_running_session_but_not_setup(self):
+        held = self.m.lock_instance('run')
+        self.assertIsNone(self.m.lock_instance('capture'))
+        self.assertIsNone(self.m.lock_instance('vcapture'))
+        self.assertIsNone(self.m.lock_instance('services'))
+        with self.assertRaises(SystemExit):
+            self.m.lock_instance('setup')
+        self.m.release_instance(held)
+        held = self.m.lock_instance('setup')
+        with self.assertRaises(SystemExit):
+            self.m.lock_instance('capture')
+        self.m.release_instance(held)
+
+    def test_parallel_zero_keeps_the_lock(self):
+        os.environ['WINRUN_PARALLEL'] = '0'
+        held = self.m.lock_instance('run')
+        self.assertIsNotNone(held)
+        self.m.release_instance(held)
+
+    def test_release_keeps_a_successor_lock(self):
+        held = self.m.lock_instance('run')
+        with open(self.lock, 'w') as fh:
+            fh.write('%d %d capture\n' % (os.getpid(),
+                                           self.m._proc_start(os.getpid())))
+        self.m.release_instance(held)
+        self.assertTrue(os.path.exists(self.lock))
 
     def test_stale_record_is_replaced(self):
         # Pid yang tidak ada: proses sebelumnya mati tanpa menghapus berkas.
@@ -337,7 +364,7 @@ class InstanceLockTest(unittest.TestCase):
         with open(self.lock, 'w') as fh:
             fh.write('%d %d run\n' % (os.getpid(), start))
         with self.assertRaises(SystemExit) as ctx:
-            self.m.lock_instance('capture')
+            self.m.lock_instance('run')
         self.assertIn('another instance is running', str(ctx.exception))
 
     def test_parallel_env_skips_the_lock(self):

@@ -547,50 +547,88 @@ def _proc_start(pid):
     except (IndexError, ValueError):
         return None
 
-def lock_instance(cmd):
-    """One process per runtime dir, same record format as the Rust launcher.
+JOINERS = ('capture', 'vcapture', 'services')
 
-    Two instances shared the display, the proxy port, and the prefix.
-    The record holds pid and start time, so a recycled pid does not
-    count as a live owner. Returns the lock path, or None when
-    WINRUN_PARALLEL is set.
+def lock_instance(cmd):
+    """One session per runtime dir, same record format as the Rust launcher.
+
+    setup and run own the session. capture, vcapture, and services join
+    a live session, because recording the running app is the normal
+    workflow. They still refuse while setup owns the lock. The record
+    holds pid and start time, so a recycled pid does not count as a
+    live owner. Returns (lock path, record), or None when joining or
+    when WINRUN_PARALLEL=1. WINRUN_PARALLEL=0 keeps the lock.
     """
-    if os.environ.get('WINRUN_PARALLEL'):
+    if os.environ.get('WINRUN_PARALLEL') == '1':
         return None
     path = os.path.join(runtime_dir(), 'instance.lock')
     me = os.getpid()
-    body = f'{me} {_proc_start(me) or 0} {cmd}\n'
-    for _ in range(3):
+    my_start = _proc_start(me)
+    if not my_start:
+        raise SystemExit(
+            'winrun: instance lock: cannot read own start time from /proc')
+    body = f'{me} {my_start} {cmd}\n'
+    # A creator makes the file before it writes the record, so an empty
+    # or partial record gets a short grace period before it counts as
+    # stale. Without it, a second process could delete a live lock in
+    # the window between create and write.
+    import time
+    grace = 0
+    for _ in range(30):
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         except FileExistsError:
             try:
                 with open(path) as fh:
-                    parts = fh.read().split()
+                    text = fh.read()
             except OSError:
-                parts = []
+                text = ''
+            parts = text.split()
             try:
                 pid, start = int(parts[0]), int(parts[1])
             except (IndexError, ValueError):
                 pid, start = 0, 0
             owner = parts[2] if len(parts) > 2 else 'unknown'
+            if not owner.isascii() or not owner.isalnum():
+                owner = 'unknown'
             if pid and start and _proc_start(pid) == start:
+                if cmd in JOINERS and owner != 'setup':
+                    return None
                 raise SystemExit(
                     f'winrun: another instance is running (pid {pid}, '
                     f'command {owner}). Stop it first: winrun stop. '
                     'Parallel runs: set WINRUN_PARALLEL=1')
+            if (not pid or not start) and grace < 10:
+                grace += 1
+                time.sleep(0.02)
+                continue
+            # Stale record. Remove it only while it still holds the
+            # record we read, so a successor keeps its lock.
             try:
-                os.unlink(path)
+                with open(path) as fh:
+                    current = fh.read()
             except OSError:
-                pass
+                current = None
+            if current == text:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
             continue
         with os.fdopen(fd, 'w') as fh:
             fh.write(body)
-        return path
+        return (path, body)
     raise SystemExit('winrun: instance lock: could not take the lock')
 
-def release_instance(path):
-    if not path:
+def release_instance(held):
+    if not held:
+        return
+    path, body = held
+    try:
+        with open(path) as fh:
+            if fh.read() != body:
+                return
+    except OSError:
         return
     try:
         os.unlink(path)
