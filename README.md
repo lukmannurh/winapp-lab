@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" alt="WinRun Lab logo" width="96" height="96">
   <h1>WinRun Lab</h1>
   <p><strong>Test Windows desktop apps on a Linux agent, VPS, or server. No Windows, no display, no GPU.</strong></p>
-  <p>Wine plus the missing test services: virtual display, virtual audio, software Vulkan, frame capture, and counted evidence an agent can parse.</p>
+  <p>An upgraded version of plain Wine, built for testing Windows apps on Linux.</p>
   <p>
     <a href="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml"><img src="https://github.com/lukmannurh/winrun-lab/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
     <a href="https://github.com/lukmannurh/winrun-lab/stargazers"><img src="https://img.shields.io/github/stars/lukmannurh/winrun-lab?style=flat-square" alt="GitHub stars"></a>
@@ -40,18 +40,16 @@ a star helps other agent builders find it.
 This lab is for an agent on a Linux machine with no Windows, no
 display, no sound card, and no GPU. That machine cannot start a
 Windows app, click its GUI, hear it, record it, or prove what it did.
-WinRun Lab supplies those missing test services around Wine, so
-the agent can run the app and collect evidence on the machine it
-already has. That is the whole point: test a desktop app on an agent
+WinRun Lab is plain Wine, upgraded for testing, so the agent can
+run the app and collect evidence on the machine it already has. That is the whole point: test a desktop app on an agent
 machine, a VPS, or a Linux server. If a test needs real hardware,
 manual testing on a real Windows desktop is the right route instead.
 
 ![How WinRun Lab fits together](assets/architecture.svg)
 
-The lab does not install Windows. It runs the app on Linux through
-Wine and adds the missing test services. Plain Wine is the same base
-without those services. A real Windows PC is a separate machine for
-manual testing.
+The lab does not install Windows. It is an upgraded version of
+plain Wine: same Wine base, with the test tools built in. A real
+Windows PC is a separate machine for manual testing.
 
 ![Installed size compared with plain Wine, and the five apps tested in the lab](assets/comparison.svg)
 
