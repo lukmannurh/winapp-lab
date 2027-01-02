@@ -203,16 +203,26 @@ struct Args {
     damage: bool,
 }
 
+const USAGE: &str = "pakai: wlab-capture [--display :99] [--size 1024x600] [--frames 30]\n\
+                    \x20                  [--fps 10] [--out frames.jsonl] [--raw-frame FILE] [--keep-alpha] [--damage]";
+
 fn usage() -> ! {
-    eprintln!(
-        "pakai: wlab-capture [--display :99] [--size 1024x600] [--frames 30]\n\
-         \x20                  [--fps 10] [--out frames.jsonl] [--raw-frame FILE] [--keep-alpha] [--damage]"
-    );
+    eprintln!("{USAGE}");
     std::process::exit(2)
+}
+
+// --help and -h are requests, not errors. Print on stdout and exit 0, so a
+// wrapper can show the text without treating the run as a failure.
+fn wants_help(argv: &[String]) -> bool {
+    argv.iter().any(|a| a == "--help" || a == "-h")
 }
 
 fn parse_args() -> Args {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if wants_help(&argv) {
+        println!("{USAGE}");
+        std::process::exit(0)
+    }
     parse_args_from(&argv).unwrap_or_else(|msg| {
         eprintln!("{msg}");
         usage()
@@ -653,6 +663,33 @@ mod tests {
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn help_flags_are_requests() {
+        assert!(wants_help(&["--help".to_string()]));
+        assert!(wants_help(&["-h".to_string()]));
+        assert!(wants_help(&[
+            "--frames".to_string(),
+            "5".to_string(),
+            "--help".to_string()
+        ]));
+        assert!(!wants_help(&[]));
+        assert!(!wants_help(&["--display".to_string(), ":98".to_string()]));
+    }
+
+    #[test]
+    fn usage_text_names_every_flag() {
+        for flag in [
+            "--display",
+            "--size",
+            "--frames",
+            "--fps",
+            "--out",
+            "--raw-frame",
+        ] {
+            assert!(USAGE.contains(flag), "usage misses {flag}");
+        }
     }
 
     #[test]
