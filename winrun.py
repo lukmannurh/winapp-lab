@@ -215,6 +215,7 @@ def display_size():
 
 
 def ensure_display(dual=False):
+    import subprocess
     env = base_env()
     if display_up():
         return None
@@ -224,11 +225,23 @@ def ensure_display(dual=False):
                               '-noreset', '-nolisten', 'tcp'],
                              env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_for(display_up, timeout=10.0)
-        subprocess.run('xrandr --newmode 1366x768_60 85.50 1366 1436 1579 1782 768 771 781 798 -hsync +vsync 2>/dev/null; '
-                       'xrandr --addmode DUMMY1 1366x768_60 2>/dev/null; '
-                       'xrandr --output DUMMY0 --mode 1366x768 --pos 0x0; '
-                       'xrandr --output DUMMY1 --mode 1366x768_60 --right-of DUMMY0',
-                       shell=True, env=env, capture_output=True)
+        # Argumen array, bukan string shell: tidak ada shell yang menafsirkan
+        # teks, dan keluaran galat dibuang lewat DEVNULL. Mode yang sudah ada
+        # ditolak xrandr; kegagalan itu memang boleh diabaikan.
+        mode = '1366x768_60'
+        for argv in (['xrandr', '--newmode', mode, '85.50', '1366', '1436',
+                      '1579', '1782', '768', '771', '781', '798',
+                      '-hsync', '+vsync'],
+                     ['xrandr', '--addmode', 'DUMMY1', mode],
+                     ['xrandr', '--output', 'DUMMY0', '--mode', '1366x768',
+                      '--pos', '0x0'],
+                     ['xrandr', '--output', 'DUMMY1', '--mode', mode,
+                      '--right-of', 'DUMMY0']):
+            try:
+                subprocess.run(argv, env=env, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                break
         return p
     res = os.environ.get('WINAPP_RESOLUTION','')
     w, h = (res.split('x') if 'x' in res else CFG['resolution'])

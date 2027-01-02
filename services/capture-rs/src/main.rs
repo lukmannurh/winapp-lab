@@ -203,16 +203,26 @@ struct Args {
     damage: bool,
 }
 
+const USAGE: &str = "pakai: wlab-capture [--display :99] [--size 1024x600] [--frames 30]\n\
+                    \x20                  [--fps 10] [--out frames.jsonl] [--raw-frame FILE] [--keep-alpha] [--damage]";
+
 fn usage() -> ! {
-    eprintln!(
-        "pakai: wlab-capture [--display :99] [--size 1024x600] [--frames 30]\n\
-         \x20                  [--fps 10] [--out frames.jsonl] [--raw-frame FILE] [--keep-alpha] [--damage]"
-    );
+    eprintln!("{USAGE}");
     std::process::exit(2)
+}
+
+// --help and -h are requests, not errors. Print on stdout and exit 0, so a
+// wrapper can show the text without treating the run as a failure.
+fn wants_help(argv: &[String]) -> bool {
+    argv.iter().any(|a| a == "--help" || a == "-h")
 }
 
 fn parse_args() -> Args {
     let argv: Vec<String> = std::env::args().skip(1).collect();
+    if wants_help(&argv) {
+        println!("{USAGE}");
+        std::process::exit(0)
+    }
     parse_args_from(&argv).unwrap_or_else(|msg| {
         eprintln!("{msg}");
         usage()
@@ -557,6 +567,7 @@ fn main() {
             }
         };
         let period = Duration::from_nanos(1_000_000_000 / a.fps as u64);
+        let flush_each = a.out == "-";
         let start = Instant::now();
         let mut next = start;
         let mut changed = 0i64;
@@ -598,7 +609,12 @@ fn main() {
                 }
             }
             if !dumped && !a.raw_frame.is_empty() {
-                let _ = std::fs::write(&a.raw_frame, &cur_buf[..]);
+                if let Err(e) = std::fs::write(&a.raw_frame, &cur_buf[..]) {
+                    eprintln!(
+                        "wlab-capture: raw frame {} tidak bisa ditulis: {e}",
+                        a.raw_frame
+                    );
+                }
                 dumped = true;
             }
             let prev_ref = if prev.is_empty() {
@@ -611,29 +627,59 @@ fn main() {
                 changed += 1;
             }
             let present = start.elapsed().as_millis();
-            let rects = match rect {
-                Some(r) => format!("[[{}, {}, {}, {}]]", r[0], r[1], r[2], r[3]),
-                None => String::from("[]"),
-            };
-            let rec = format!(
-                "{{\"frame\": {i}, \"present_time_ms\": {present}, \"item\": {{\"width\": {}, \"height\": {}}}, \"dirty_rects\": {rects}, \"accumulated_frames\": {}, \"source\": \"virtual-xvfb\"}}",
-                a.width,
-                a.height,
+            let head = format!(
+                "{{\"frame\": {i}, \"present_time_ms\": {present}, \"item\": {{\"width\": {}, \"height\": {}}}, \"dirty_rects\": ",
+                a.width, a.height
+            );
+            let tail = format!(
+                ", \"accumulated_frames\": {}, \"source\": \"virtual-xvfb\"}}\n",
                 if rect.is_some() { 1 } else { 0 }
             );
-            if writeln!(sink, "{rec}").is_err() {
+            let wrote = match rect {
+                Some(r) => write!(
+                    sink,
+                    "{head}[[{}, {}, {}, {}]]{tail}",
+                    r[0], r[1], r[2], r[3]
+                ),
+                None => write!(sink, "{head}[]{tail}"),
+            };
+            if wrote.is_err() {
                 break;
             }
-            if sink.flush().is_err() {
+            if flush_each && sink.flush().is_err() {
                 break;
             }
-            prev.clear();
-            prev.extend_from_slice(cur_buf);
+            // Keep the reference frame in sync only where it changed. A full
+            // copy every frame was 4.2 MB at 1366x768 even when nothing moved.
+            match rect {
+                None => {}
+                Some(r) => {
+                    if prev.len() != cur_buf.len() {
+                        prev.clear();
+                        prev.extend_from_slice(cur_buf);
+                    } else {
+                        let stride = a.width * 4;
+                        let x0 = r[0] as usize * 4;
+                        let x1 = (r[0] + r[2]) as usize * 4;
+                        let y0 = r[1] as usize;
+                        let y1 = r[1] as usize + r[3] as usize;
+                        for y in y0..y1 {
+                            let s = y * stride + x0;
+                            let e = y * stride + x1;
+                            prev[s..e].copy_from_slice(&cur_buf[s..e]);
+                        }
+                    }
+                }
+            }
             next += period;
             let now = Instant::now();
             if next > now {
                 std::thread::sleep(next - now);
             }
+        }
+
+        if sink.flush().is_err() {
+            eprintln!("wlab-capture: keluaran tidak bisa di-flush");
         }
 
         (x.sync)(dpy, 0);
@@ -653,6 +699,33 @@ mod tests {
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn help_flags_are_requests() {
+        assert!(wants_help(&["--help".to_string()]));
+        assert!(wants_help(&["-h".to_string()]));
+        assert!(wants_help(&[
+            "--frames".to_string(),
+            "5".to_string(),
+            "--help".to_string()
+        ]));
+        assert!(!wants_help(&[]));
+        assert!(!wants_help(&["--display".to_string(), ":98".to_string()]));
+    }
+
+    #[test]
+    fn usage_text_names_every_flag() {
+        for flag in [
+            "--display",
+            "--size",
+            "--frames",
+            "--fps",
+            "--out",
+            "--raw-frame",
+        ] {
+            assert!(USAGE.contains(flag), "usage misses {flag}");
+        }
     }
 
     #[test]
