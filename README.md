@@ -404,6 +404,7 @@ before extraction, rejects unsafe archive member names and links, then runs
 - [Evidence](docs/EVIDENCE.md)
 - [Low-resource profile](docs/LOW-RESOURCE.md)
 - [Wine patches](patches/README.md)
+- [Audit V2 report and batch files](docs/audit/v2/README.md)
 
 ## Notes
 
