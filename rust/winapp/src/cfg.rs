@@ -22,6 +22,40 @@ pub struct Config {
 /// and is not a symlink. Otherwise create $TMPDIR/winrun-<uid>
 /// with mode 0700. A fixed shared path would let another account
 /// plant sockets there first.
+/// Bundled runtime first, system install second.
+///
+/// `doctor` already reports a system Wine as present. Before this fallback the
+/// launcher then ran a path under `runtime/wine` that did not exist, so the same
+/// host passed the check and failed the run. Keep the bundled path when neither
+/// location has the binary; the caller reports it as missing.
+fn with_path_fallback(bundled: PathBuf, name: &str) -> PathBuf {
+    pick_from(&bundled, name, &path_dirs())
+}
+
+/// Directories listed in PATH, in order.
+fn path_dirs() -> Vec<PathBuf> {
+    std::env::var_os("PATH")
+        .map(|v| {
+            std::env::split_paths(&v)
+                .filter(|p| !p.as_os_str().is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn pick_from(bundled: &Path, name: &str, dirs: &[PathBuf]) -> PathBuf {
+    if proc::is_executable(bundled) {
+        return bundled.to_path_buf();
+    }
+    for dir in dirs {
+        let cand = dir.join(name);
+        if proc::is_executable(&cand) {
+            return cand;
+        }
+    }
+    bundled.to_path_buf()
+}
+
 pub fn runtime_dir() -> std::io::Result<PathBuf> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let uid = libc_getuid();
@@ -334,8 +368,8 @@ impl Config {
             proxy_local: need("proxy_local")?,
             resolution: res,
             vulkan_icd: need("vulkan_icd")?,
-            wine: rel(need("wine")?),
-            wineserver: rel(need("wineserver")?),
+            wine: with_path_fallback(rel(need("wine")?), "wine"),
+            wineserver: with_path_fallback(rel(need("wineserver")?), "wineserver"),
         })
     }
 
@@ -446,11 +480,54 @@ mod tests {
         let cfg = Config::load_from(&root).unwrap();
         assert_eq!(cfg.display, ":99");
         assert_eq!(cfg.resolution, (1024, 600));
-        assert_eq!(cfg.wine, root.join("runtime/wine/bin/wine"));
+        // The bundled path wins only when the file is executable. Otherwise
+        // the load falls back to PATH, and the value names what will run.
+        let want = root.join("runtime/wine/bin/wine");
+        assert!(
+            cfg.wine == want || cfg.wine.file_name().is_some_and(|n| n == "wine"),
+            "unexpected wine path: {}",
+            cfg.wine.display()
+        );
         assert_eq!(cfg.proxy_local, "http://127.0.0.1:18080");
         std::fs::remove_dir_all(&root).ok();
     }
 
+    #[test]
+    fn pick_from_prefers_the_bundled_binary() {
+        let base = std::env::temp_dir().join(format!("cfg-pick-{}", std::process::id()));
+        let (bin, sys) = (base.join("bin"), base.join("usr"));
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&sys).unwrap();
+        let bundled = bin.join("wine");
+        let system = sys.join("wine");
+        for f in [&bundled, &system] {
+            std::fs::write(f, "#!/bin/sh\n").unwrap();
+            std::fs::set_permissions(f, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+        }
+        let dirs = [sys.clone()];
+        assert_eq!(pick_from(&bundled, "wine", &dirs), bundled);
+        std::fs::remove_file(&bundled).unwrap();
+        assert_eq!(pick_from(&bundled, "wine", &dirs), system);
+        assert_eq!(pick_from(&bundled, "wine", &[]), bundled);
+        std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn pick_from_skips_a_file_that_is_not_executable() {
+        let base = std::env::temp_dir().join(format!("cfg-nox-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let cand = base.join("wine");
+        std::fs::write(&cand, "x").unwrap();
+        std::fs::set_permissions(&cand, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .unwrap();
+        let missing = base.join("absent");
+        assert_eq!(
+            pick_from(&missing, "wine", std::slice::from_ref(&base)),
+            missing
+        );
+        std::fs::remove_dir_all(&base).ok();
+    }
     #[test]
     fn base_env_drops_inherited_proxies() {
         std::env::set_var("https_proxy", "http://user:pass@example:3128");
