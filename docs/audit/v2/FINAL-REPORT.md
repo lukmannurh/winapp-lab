@@ -62,7 +62,7 @@ Sepuluh perbaikan kode dikirim sebagai sepuluh PR, ditambah RFC #26. Sebelas PR 
 lulus CI dan semuanya sudah masuk `main`; dua di antaranya diganti versi yang lebih
 rapi (#29 oleh #38, #33 oleh #39) dan PR lama ditutup. PR laporan #34 ditutup tanpa
 merge karena isinya bertumpuk dengan kode yang bergerak; dokumen ini diajukan ulang
-sebagai satu PR dokumen di atas `main` `d416d53`. Empat issue teknis ditutup dengan
+sebagai satu PR dokumen, #42, di atas `main` `d416d53`. Empat issue teknis ditutup dengan
 bukti, dan Issue #35 ditutup setelah isinya masuk ke berkas ini.
 
 Angka besar, dihitung ulang dari berkas batch hari ini: 800 skenario bernomor,
@@ -320,7 +320,7 @@ P3, tertahan:
 | PR #31 | https://github.com/lukmannurh/winrun-lab/pull/31 | merged, `--help` keluar 0 |
 | PR #32 | https://github.com/lukmannurh/winrun-lab/pull/32 | merged, pindai rahasia dan build rilis |
 | PR #33 | https://github.com/lukmannurh/winrun-lab/pull/33 | ditutup, digantikan PR #39 |
-| PR #34 | https://github.com/lukmannurh/winrun-lab/pull/34 | ditutup tanpa merge, dokumen diajukan ulang di PR dokumen ini |
+| PR #34 | https://github.com/lukmannurh/winrun-lab/pull/34 | ditutup tanpa merge, dokumen diajukan ulang di PR #42 |
 | PR #36 | https://github.com/lukmannurh/winrun-lab/pull/36 | merged, F-25-1 |
 | PR #37 | https://github.com/lukmannurh/winrun-lab/pull/37 | merged, `--help` sebagai permintaan |
 | PR #38 | https://github.com/lukmannurh/winrun-lab/pull/38 | merged, tolak ekstensi keluaran asing |
