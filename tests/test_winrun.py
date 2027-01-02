@@ -3,8 +3,10 @@
 
 Jalankan: python3 -m unittest discover -s tests -v
 """
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
 import os
 import shutil
 import sys
@@ -538,3 +540,36 @@ class DisplayStartTest(unittest.TestCase):
             self.assertIsInstance(argv, list)
             self.assertNotIn('shell', kw)
             self.assertEqual(argv[0], 'xrandr')
+
+
+class CaptureSuffixTest(unittest.TestCase):
+    """capture harus menolak ekstensi keluaran yang tidak dikenal ffmpeg."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = load_winrun()
+
+    def test_unknown_suffix_fails_before_the_display_starts(self):
+        started = []
+        with mock.patch.object(self.m, 'ensure_display',
+                               lambda *a, **k: started.append(1)):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                rc = self.m.main(['capture', '/tmp/out.jsonl', '1'])
+        self.assertEqual(rc, 2)
+        self.assertEqual(started, [])
+        self.assertIn('output must end in', err.getvalue())
+        self.assertIn(".mp4", err.getvalue())
+
+    def test_known_suffixes_reach_ffmpeg(self):
+        calls = []
+        with mock.patch.object(self.m, 'ensure_display', lambda *a, **k: None), \
+                mock.patch.object(self.m, 'display_size', lambda: (1024, 600)), \
+                mock.patch('subprocess.run',
+                                  lambda argv, **kw: calls.append(argv)
+                                  or type('R', (), {'returncode': 0})()):
+            for name in ('out.mp4', 'out.MKV', 'out.mov'):
+                self.assertEqual(self.m.main(['capture', '/tmp/' + name, '1']), 0)
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([c[-1] for c in calls],
+                         ['/tmp/out.mp4', '/tmp/out.MKV', '/tmp/out.mov'])

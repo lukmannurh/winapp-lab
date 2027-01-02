@@ -821,6 +821,11 @@ def _main(argv):
         seconds = rest[1] if len(rest) > 1 else '3'
         if not seconds.isascii() or not seconds.isdigit() or not 1 <= int(seconds) <= 60:
             print('winrun capture: seconds must be 1 to 60', file=sys.stderr); return 2
+        suffix = os.path.splitext(rest[0])[1].lower()
+        if suffix not in VIDEO_SUFFIXES:
+            print('winrun capture: output must end in %s, not %r'
+                  % (', '.join(sorted(VIDEO_SUFFIXES)), suffix or rest[0]), file=sys.stderr)
+            return 2
         started = ensure_display()
         try:
             env = base_env()
@@ -878,6 +883,8 @@ def _main(argv):
     print('unknown command:', cmd, file=sys.stderr)
     print(__doc__, file=sys.stderr)
     return 2
+
+VIDEO_SUFFIXES = ('.mp4', '.mkv', '.mov')
 
 GUARDED = ('setup', 'run', 'services', 'capture', 'vcapture')
 
