@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   launcher:
     runs-on: ubuntu-latest
@@ -17,13 +21,70 @@ jobs:
         run: python3 -m unittest discover -s tests -v
       - name: Doctor and probe JSON parse
         run: |
-          ./winrun doctor --json > doctor.json || true
+          set +e
+          ./winrun doctor --json > doctor.json
+          doctor_rc=$?
+          set -e
           ./winrun probe --json > probe.json
-          python3 -c "import json; d=json.load(open('doctor.json')); assert d['tool']=='winrun-lab' and d['total']==len(d['checks'])"
-          python3 -c "import json; d=json.load(open('probe.json')); assert d['command']=='probe' and len(d['rows'])>=10"
+          python3 - "$doctor_rc" <<'PY'
+          import json
+          import sys
+
+          rc = int(sys.argv[1])
+          if rc not in (0, 1):
+              sys.exit("doctor exited %d, expected 0 or 1" % rc)
+          d = json.load(open("doctor.json"))
+          if d.get("tool") != "winrun-lab" or d.get("command") != "doctor":
+              sys.exit("doctor JSON has the wrong tool or command")
+          if d["total"] != len(d["checks"]):
+              sys.exit("doctor total does not match its check list")
+          failed = [c["name"] for c in d["checks"] if not c["ok"]]
+          if (rc == 0) != (not failed):
+              sys.exit("doctor exit %d disagrees with its own report: %s" % (rc, failed))
+          print("doctor %d/%d passed, %d failed" % (d["passed"], d["total"], len(failed)))
+          p = json.load(open("probe.json"))
+          if p.get("command") != "probe" or len(p["rows"]) < 10:
+              sys.exit("probe JSON is incomplete")
+          PY
       - name: Rust format and clippy gate
         run: |
           cargo fmt --all --check
           cargo clippy --offline --workspace --all-targets -- -D warnings
       - name: Rust tests, offline, no crates
         run: cargo test --offline --workspace
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reject committed credentials
+        run: |
+          set -euo pipefail
+          patterns='gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,}'
+          hits=$(grep -rInE --exclude-dir=.git --exclude-dir=target "$patterns" . || true)
+          if [ -n "$hits" ]; then
+            echo "credential-shaped text found:"
+            echo "$hits"
+            exit 1
+          fi
+          echo "no credential-shaped text in the tree"
+
+  release-build:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build every binary in release mode
+        run: cargo build --offline --release --workspace
+      - name: Start every binary and read its usage line
+        run: |
+          set -euo pipefail
+          for bin in winrun wine-harness wlab-capture; do
+            out=$(./target/release/$bin --help 2>&1 || true)
+            if [ -z "$out" ]; then
+              echo "$bin printed nothing on --help"
+              exit 1
+            fi
+            echo "$bin: $(echo "$out" | head -1)"
+          done
